@@ -53,14 +53,12 @@ type Options struct {
 	// for it and the command that installs it, or why there is none.
 	// Optional.
 	Grant func(hidraw.Node) (*udev.Grant, string)
-	// LegacyState reports the old rule an earlier guide had users
-	// install, which opens every Logitech interface, or nil when it is
-	// gone; and then the nodes that keep the access it gave until their
-	// device is plugged in again. Optional.
-	LegacyState func() (*udev.Legacy, []string)
-	// Outdated lists device rules an earlier version wrote, with the
-	// command that rewrites each. Optional.
-	Outdated func() []udev.Outdated
+	// AccessState reports the rules from an earlier version: the old
+	// vendor-wide rule, or nil when it is gone, and the device rules in an
+	// earlier form, each with its command; and once none is left, the
+	// nodes that keep the access they gave until their device is plugged
+	// in again. Optional.
+	AccessState func() (*udev.Legacy, []udev.Outdated, []string)
 	// CanOpen says whether the user may still open a node, without
 	// opening it. A device held open whose access was taken back is let
 	// go of, so it shows as not added rather than working on a handle
@@ -111,8 +109,9 @@ type Status struct {
 	// LegacyRule is the old rule that opens every Logitech interface,
 	// while it is still installed, with the command that takes it out.
 	LegacyRule *udev.Legacy `json:"legacyRule,omitempty"`
-	// Lingering are the nodes that, once the old rule is gone, keep the
-	// access it gave until their device is plugged in again.
+	// Lingering are the nodes that, once the rules from an earlier
+	// version are gone, keep the access they gave until their device is
+	// plugged in again.
 	Lingering []string `json:"lingering,omitempty"`
 	// OutdatedRules are device rules an earlier version wrote, which can
 	// open more than this version's would, with the command that rewrites
@@ -276,13 +275,10 @@ func (d *Daemon) rescan(ctx context.Context) {
 	}
 
 	var legacy *udev.Legacy
-	var lingering []string
-	if d.opts.LegacyState != nil {
-		legacy, lingering = d.opts.LegacyState()
-	}
 	var outdated []udev.Outdated
-	if d.opts.Outdated != nil {
-		outdated = d.opts.Outdated()
+	var lingering []string
+	if d.opts.AccessState != nil {
+		legacy, outdated, lingering = d.opts.AccessState()
 	}
 
 	changed := false

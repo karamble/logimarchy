@@ -57,8 +57,8 @@ func ScanAccess(mem *store.Dir) (Access, error) {
 	if err != nil {
 		return Access{}, err
 	}
-	r := Access{Rules: udev.Files(udev.Dir), Outdated: udev.FindOutdated(udev.Dir), Nodes: []NodeAccess{}, Ready: true}
-	r.Legacy, r.Lingering = LegacyState(mem)
+	r := Access{Rules: udev.Files(udev.Dir), Nodes: []NodeAccess{}, Ready: true}
+	r.Legacy, r.Outdated, r.Lingering = AccessState(mem)
 	// The old rule where a package would have put it is listed too.
 	if r.Legacy != nil && !slices.Contains(r.Rules, r.Legacy.File) {
 		r.Rules = append(r.Rules, r.Legacy.File)
@@ -86,8 +86,10 @@ func ScanAccess(mem *store.Dir) (Access, error) {
 // when it is not there.
 func LegacyRule() *udev.Legacy { return udev.FindLegacy(udev.LegacyDirs...) }
 
-// legacySeenFile records the boot during which the old rule was last seen.
-const legacySeenFile = "legacy-seen"
+// earlierSeenFile records the boot during which a rule from an earlier
+// version, the old vendor-wide one or a device rule in an earlier form, was
+// last seen.
+const earlierSeenFile = "earlier-rule-seen"
 
 // BootID names the running boot, or "" when it cannot be read.
 func BootID() string {
@@ -98,28 +100,32 @@ func BootID() string {
 	return strings.TrimSpace(string(b))
 }
 
-// LegacyState is the old rule while it is there, which is then remembered
-// in mem for this boot; and once it is gone, if it was seen during this
-// boot, the nodes that keep the access it gave. That access lasts until a
-// device is plugged in again or the machine restarts, and logging out does
-// not end it.
-func LegacyState(mem *store.Dir) (*udev.Legacy, []string) {
+// AccessState reports the rules from an earlier version: the old
+// vendor-wide rule and device rules in an earlier form, each with the
+// command that takes it out or rewrites it. While any is there, that is
+// remembered in mem for this boot. Once none is, and one was seen during
+// this boot, it reports the nodes that keep the access it gave, such as a
+// paired device's under a receiver whose rule was rewritten: that access
+// lasts until a device is plugged in again or the machine restarts, and
+// logging out does not end it.
+func AccessState(mem *store.Dir) (*udev.Legacy, []udev.Outdated, []string) {
 	boot := BootID()
-	if l := LegacyRule(); l != nil {
+	legacy, outdated := LegacyRule(), udev.FindOutdated(udev.Dir)
+	if legacy != nil || len(outdated) > 0 {
 		if mem != nil && boot != "" {
-			if seen, err := mem.Read(legacySeenFile, 0o600); err != nil || string(seen) != boot {
-				_ = mem.Write(legacySeenFile, []byte(boot), 0o600)
+			if seen, err := mem.Read(earlierSeenFile, 0o600); err != nil || string(seen) != boot {
+				_ = mem.Write(earlierSeenFile, []byte(boot), 0o600)
 			}
 		}
-		return l, nil
+		return legacy, outdated, nil
 	}
 	if mem == nil || boot == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
-	if seen, err := mem.Read(legacySeenFile, 0o600); err != nil || string(seen) != boot {
-		return nil, nil
+	if seen, err := mem.Read(earlierSeenFile, 0o600); err != nil || string(seen) != boot {
+		return nil, nil, nil
 	}
-	return nil, Lingering(hidraw.SysfsClass, udev.Dir, func(n hidraw.Node) bool { return hidraw.CanOpen(n.Path) == nil })
+	return nil, nil, Lingering(hidraw.SysfsClass, udev.Dir, func(n hidraw.Node) bool { return hidraw.CanOpen(n.Path) == nil })
 }
 
 // Lingering lists the Logitech hidraw nodes under classDir the user may

@@ -57,7 +57,7 @@ func runAccess(args []string, stdout, stderr io.Writer) int {
 	// Once it is gone, what it opened stays open until the devices are
 	// plugged in again; no command does that, so it is said, not printed.
 	if len(r.Lingering) > 0 {
-		fmt.Fprintf(stderr, "logimarchy: the old rule is gone, but %s keep the access it gave until their devices are plugged in again or the machine restarts\n",
+		fmt.Fprintf(stderr, "logimarchy: %s keep access a rule from an earlier version gave until their devices are plugged in again or the machine restarts\n",
 			strings.Join(r.Lingering, ", "))
 	}
 	for _, n := range r.Nodes {

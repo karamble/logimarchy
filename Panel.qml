@@ -75,17 +75,17 @@ Panel {
   // The rule an earlier guide had users install, which opens every Logitech
   // interface whether a device was added or not, while it is still there.
   readonly property var legacyRule: root.connected && root.status && root.status.legacyRule ? root.status.legacyRule : null
-  // Once the old rule is gone, the access it gave stays on a device until
-  // it is plugged in again. The helper lists the nodes that still have it,
-  // as long as it saw the old rule during this boot; a note says what is
-  // left to do, until dismissed.
+  // Once a rule from an earlier version is gone or rewritten, the access it
+  // gave stays on a device until it is plugged in again. The helper lists
+  // the nodes that still have it, as long as it saw such a rule during this
+  // boot; a note says what is left to do, until dismissed.
   readonly property var lingering: root.connected && root.status && root.status.lingering ? root.status.lingering : []
   property bool lingeringDismissed: false
   // Device rules an earlier version wrote, which for a receiver it did not
   // know also open the devices paired with it, each with the command that
   // rewrites it.
   readonly property var outdatedRules: root.connected && root.status && root.status.outdatedRules ? root.status.outdatedRules : []
-  readonly property bool legacyNote: !root.legacyRule && root.lingering.length > 0 && !root.lingeringDismissed
+  readonly property bool legacyNote: !root.legacyRule && root.outdatedRules.length === 0 && root.lingering.length > 0 && !root.lingeringDismissed
 
   // The first mouse with onboard profiles, which the controls below act on.
   readonly property var mouse: {
@@ -1604,8 +1604,8 @@ Panel {
             }
           }
 
-          // The old rule is gone; the access it gave lasts until each
-          // device is plugged in again.
+          // The rules from an earlier version are gone; the access they gave
+          // lasts until each device is plugged in again.
           Column {
             width: parent.width
             visible: root.legacyNote

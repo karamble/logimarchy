@@ -57,10 +57,10 @@ out does not end it, so then:
 Until then, the panel says how many Logitech interfaces still have the old
 rule's access, and `logimarchy access` lists them under `lingering`. It
 counts every Logitech interface you can open that no rule of Logimarchy's
-explains, and only during the boot in which it saw the old rule, so a rule of
-another program, such as Solaar's, does not set it off on its own. If such a
-rule is why they are open, the count stays after replugging, and you can
-dismiss it.
+explains, and only during the boot in which it saw a rule from an earlier
+version, so a rule of another program, such as Solaar's, does not set it off
+on its own. If such a rule is why they are open, the count stays after
+replugging, and you can dismiss it.
 
 Logimarchy does not clear the access itself, with `setfacl` or otherwise:
 that would also remove access that other tools, or you, set up on the same
@@ -78,7 +78,8 @@ that earlier form, the panel shows a card for it with the bar marked, and
 command too. The command is the one adding the device runs, built from the
 numbers in the old rule, and writes the rule as this version does. Then
 unplug that device and plug it back in, so the access the earlier rule gave
-its paired devices ends. A rule file in any other form, such as one edited
+its paired devices ends; until then the panel counts the interfaces that
+still have it, as above. A rule file in any other form, such as one edited
 by hand, is left alone.
 
 ## What the command does

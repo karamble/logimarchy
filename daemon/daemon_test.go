@@ -32,12 +32,6 @@ type bench struct {
 	outdated  []udev.Outdated
 }
 
-func (b *bench) findOutdated() []udev.Outdated {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.outdated
-}
-
 // canOpen answers as the access check does: a denied node is an access
 // error.
 func (b *bench) canOpen(n hidraw.Node) error {
@@ -49,10 +43,10 @@ func (b *bench) canOpen(n hidraw.Node) error {
 	return nil
 }
 
-func (b *bench) legacyState() (*udev.Legacy, []string) {
+func (b *bench) accessState() (*udev.Legacy, []udev.Outdated, []string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.legacy, b.lingering
+	return b.legacy, b.outdated, b.lingering
 }
 
 func newBench() *bench {
@@ -99,7 +93,7 @@ func (b *bench) open(n hidraw.Node) (*hidpp.Device, error) {
 
 func start(t *testing.T, b *bench) (*Daemon, context.CancelFunc, chan struct{}) {
 	t.Helper()
-	d := New(Options{Version: "test", Scan: b.scan, Open: b.open, Grant: b.grant, LegacyState: b.legacyState, Outdated: b.findOutdated, CanOpen: b.canOpen, PollEvery: time.Hour})
+	d := New(Options{Version: "test", Scan: b.scan, Open: b.open, Grant: b.grant, AccessState: b.accessState, CanOpen: b.canOpen, PollEvery: time.Hour})
 	ctx, cancel := context.WithCancel(context.Background())
 	hot := make(chan struct{}, 1)
 	done := make(chan struct{})
