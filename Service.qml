@@ -39,7 +39,7 @@ Item {
   // The protocol this QML speaks. A daemon announcing another one was built
   // from a different checkout than this panel, and the panel says to rebuild
   // rather than misreading what comes back.
-  readonly property int protocol: 1
+  readonly property int protocol: 2
 
   property bool connected: false
   property int daemonProtocol: 0

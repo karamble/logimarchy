@@ -31,6 +31,7 @@ import (
 	"github.com/karamble/logimarchy/probe"
 	"github.com/karamble/logimarchy/proto"
 	"github.com/karamble/logimarchy/store"
+	"github.com/karamble/logimarchy/udev"
 )
 
 // Options configure a Daemon. Scan and Open are the hardware; tests replace
@@ -47,9 +48,11 @@ type Options struct {
 	// Others lists the other programs running that drive the devices; nil
 	// reads /proc.
 	Others func() []string
-	// Rule reports whether the udev rule is installed. Optional.
-	Rule func() probe.RuleState
-	Log  *slog.Logger
+	// Grant says what adding a node the user may not open takes: the rule
+	// for it and the command that installs it, or why there is none.
+	// Optional.
+	Grant func(hidraw.Node) (*udev.Grant, string)
+	Log   *slog.Logger
 	// PollEvery is the fallback rescan interval. Zero means ten seconds.
 	PollEvery time.Duration
 	// Store is the config directory, where backups taken before a write go.
@@ -73,8 +76,13 @@ type Device struct {
 	// Key names the device in requests. It is the USB id and the unit id,
 	// which survive a replug, where the node path does not.
 	Key string `json:"key"`
-	// Access is "ok", or "denied" when the user may not open the node.
+	// Access is "ok", "denied" when the user may not open the node, or
+	// "error" when opening it failed for another reason.
 	Access string `json:"access"`
+	// Add is what adding a denied device takes, or AddError why no rule
+	// can be built for it.
+	Add      *udev.Grant `json:"add,omitempty"`
+	AddError string      `json:"addError,omitempty"`
 	// Tier says how far writing the device's memory is trusted: verified,
 	// accepted by the user or by a passing self-test, or untested.
 	Tier  string `json:"tier,omitempty"`
@@ -83,10 +91,9 @@ type Device struct {
 
 // Status is the daemon's whole state, sent after every change.
 type Status struct {
-	Version  string           `json:"version"`
-	Protocol int              `json:"protocol"`
-	Devices  []Device         `json:"devices"`
-	Rule     *probe.RuleState `json:"rule,omitempty"`
+	Version  string   `json:"version"`
+	Protocol int      `json:"protocol"`
+	Devices  []Device `json:"devices"`
 	// Receivers are the receivers and their slots; the devices
 	// online in them are among Devices.
 	Receivers []ReceiverView `json:"receivers,omitempty"`
@@ -396,15 +403,14 @@ func (d *Daemon) Status() Status {
 	}
 	for _, v := range d.denied {
 		v.Key = keyOf(v.Device)
+		if v.Access == "denied" && d.opts.Grant != nil {
+			v.Add, v.AddError = d.opts.Grant(v.Node)
+		}
 		s.Devices = append(s.Devices, v)
 		s.Ready = false
 	}
 	s.Receivers = d.receiverViews()
 	sort.Slice(s.Devices, func(i, j int) bool { return s.Devices[i].Node.Path < s.Devices[j].Node.Path })
-	if d.opts.Rule != nil {
-		r := d.opts.Rule()
-		s.Rule = &r
-	}
 	return s
 }
 

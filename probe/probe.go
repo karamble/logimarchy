@@ -5,76 +5,49 @@
 package probe
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"strconv"
-	"strings"
 
 	"github.com/karamble/logimarchy/hidpp"
 	"github.com/karamble/logimarchy/hidraw"
 	"github.com/karamble/logimarchy/lighting"
 	"github.com/karamble/logimarchy/onboard"
 	"github.com/karamble/logimarchy/perkey"
+	"github.com/karamble/logimarchy/udev"
 )
 
-// RuleFiles are where the access rule may live. The docs install it to the
-// first; a package would put it in the second.
-var RuleFiles = []string{
-	"/etc/udev/rules.d/70-logimarchy.rules",
-	"/usr/lib/udev/rules.d/70-logimarchy.rules",
-}
-
-type RuleState struct {
-	Installed bool   `json:"installed"`
-	Path      string `json:"path,omitempty"`
-	Version   int    `json:"version,omitempty"`
-}
-
-func ReadRule() RuleState {
-	for _, p := range RuleFiles {
-		f, err := os.Open(p)
-		if err != nil {
-			continue
-		}
-		st := RuleState{Installed: true, Path: p}
-		sc := bufio.NewScanner(io.LimitReader(f, 64*1024))
-		for sc.Scan() {
-			if v, ok := strings.CutPrefix(sc.Text(), "# logimarchy-rule-version:"); ok {
-				st.Version, _ = strconv.Atoi(strings.TrimSpace(v))
-			}
-		}
-		// A rule that could not be read to the end still counts as installed;
-		// only the version stays unknown.
-		_ = sc.Err()
-		f.Close()
-		return st
-	}
-	return RuleState{}
-}
-
+// NodeAccess is one Logitech HID++ interface and whether the user may open
+// it. One that may not carries Add, what adding it takes, or AddError when
+// no rule can be built for it.
 type NodeAccess struct {
 	hidraw.Node
-	Access string `json:"access"`
-	Error  string `json:"error,omitempty"`
+	Access   string      `json:"access"`
+	Error    string      `json:"error,omitempty"`
+	Add      *udev.Grant `json:"add,omitempty"`
+	AddError string      `json:"addError,omitempty"`
 }
 
+// Access is every Logitech HID++ interface on the machine, and the rule
+// files adding devices put in place.
 type Access struct {
-	Rule  RuleState    `json:"rule"`
+	Rules []string     `json:"rules"`
 	Nodes []NodeAccess `json:"nodes"`
 	// Ready is true when every Logitech HID++ interface can be opened.
 	Ready bool `json:"ready"`
 }
 
+// ScanAccess says, for each Logitech HID++ interface, whether the user may
+// open it, and for each that may not, the rule that would let them.
 func ScanAccess() (Access, error) {
 	nodes, err := hidraw.Scan(hidraw.SysfsClass)
 	if err != nil {
 		return Access{}, err
 	}
-	r := Access{Rule: ReadRule(), Nodes: []NodeAccess{}, Ready: true}
+	r := Access{Rules: udev.Files(udev.Dir), Nodes: []NodeAccess{}, Ready: true}
+	if r.Rules == nil {
+		r.Rules = []string{}
+	}
 	for _, n := range nodes {
 		a := NodeAccess{Node: n, Access: "ok"}
 		if err := hidraw.CanOpen(n.Path); err != nil {
@@ -83,11 +56,22 @@ func ScanAccess() (Access, error) {
 				a.Access = "error"
 			}
 			a.Error = err.Error()
+			a.Add, a.AddError = GrantFor(n)
 			r.Ready = false
 		}
 		r.Nodes = append(r.Nodes, a)
 	}
 	return r, nil
+}
+
+// GrantFor is udev.For with the rule in udev.Dir, as a pointer for JSON, or
+// the reason there is none.
+func GrantFor(n hidraw.Node) (*udev.Grant, string) {
+	g, err := udev.For(n, udev.Dir)
+	if err != nil {
+		return nil, err.Error()
+	}
+	return &g, ""
 }
 
 type DPI struct {

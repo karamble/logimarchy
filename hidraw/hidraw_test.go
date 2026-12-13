@@ -112,6 +112,10 @@ func TestScanKeepsLogitechHIDPPNodesInNumericOrder(t *testing.T) {
 	if n := nodes[1]; n.ID() != "046d:c08b" || n.Bus != BusUSB || n.Path != "/dev/hidraw6" || !n.Reports.Short {
 		t.Errorf("mouse node: %+v", n)
 	}
+	// Not under a USB interface, so no interface number.
+	if nodes[1].Interface != -1 {
+		t.Errorf("interface = %d, want -1", nodes[1].Interface)
+	}
 }
 
 func TestParseUeventRejectsMalformedIDs(t *testing.T) {
@@ -145,6 +149,8 @@ func TestScanMarksReceiversAndSkipsTheirChildren(t *testing.T) {
 		os.WriteFile(filepath.Join(dir, "uevent"), []byte(uevent), 0o644)
 		os.WriteFile(filepath.Join(dir, "report_descriptor"), descriptor(t, "c08b-if1"), 0o644)
 	}
+	// The USB interface the receiver's HID device sits on.
+	os.WriteFile(filepath.Join(filepath.Dir(recv), "bInterfaceNumber"), []byte("02\n"), 0o644)
 	write(recv, "DRIVER=logitech-djreceiver\nHID_ID=0003:0000046D:0000C539\nHID_NAME=Logitech USB Receiver\n")
 	write(child, "DRIVER=logitech-hidpp-device\nHID_ID=0003:0000046D:0000407F\nHID_NAME=Logitech G502 LIGHTSPEED\n")
 	for name, target := range map[string]string{"hidraw3": recv, "hidraw7": child} {
@@ -159,6 +165,9 @@ func TestScanMarksReceiversAndSkipsTheirChildren(t *testing.T) {
 	}
 	if len(nodes) != 1 || nodes[0].Name != "hidraw3" || !nodes[0].Receiver {
 		t.Fatalf("got %+v, want the receiver alone, marked", nodes)
+	}
+	if nodes[0].Interface != 2 {
+		t.Errorf("receiver interface = %d, want 2", nodes[0].Interface)
 	}
 	if IsReceiver(0xc08b) || !IsReceiver(0xc547) || !IsReceiver(0xc548) || !IsReceiver(0xc52b) {
 		t.Error("IsReceiver is wrong about a mouse or a receiver")

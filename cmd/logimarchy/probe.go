@@ -16,15 +16,34 @@ import (
 	"github.com/karamble/logimarchy/store"
 )
 
-// runAccess reports whether each Logitech HID++ interface can be opened and
-// whether the rule that grants it is installed.
-func runAccess(_ []string, stdout, stderr io.Writer) int {
+// runAccess reports whether each Logitech HID++ interface can be opened,
+// and for each that cannot, the rule that would let the user open it and
+// the command that installs it. With --commands it prints those commands
+// alone, one per line, to be read and then pasted into a terminal.
+func runAccess(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("access", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	commands := fs.Bool("commands", false, "print only the command that adds each device not added yet")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
 	r, err := probe.ScanAccess()
 	if err != nil {
 		fmt.Fprintf(stderr, "logimarchy: %v\n", err)
 		return 1
 	}
-	return printJSON(stdout, stderr, r)
+	if !*commands {
+		return printJSON(stdout, stderr, r)
+	}
+	for _, n := range r.Nodes {
+		switch {
+		case n.Add != nil:
+			fmt.Fprintln(stdout, n.Add.Command)
+		case n.AddError != "":
+			fmt.Fprintf(stderr, "logimarchy: %s: %s\n", n.Name, n.AddError)
+		}
+	}
+	return 0
 }
 
 // openAll opens every Logitech HID++ interface the user may open, under the

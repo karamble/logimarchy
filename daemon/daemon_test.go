@@ -15,6 +15,7 @@ import (
 	"github.com/karamble/logimarchy/hidpp"
 	"github.com/karamble/logimarchy/hidraw"
 	"github.com/karamble/logimarchy/proto"
+	"github.com/karamble/logimarchy/udev"
 )
 
 // bench is a machine with fake devices that can be plugged and unplugged.
@@ -22,6 +23,8 @@ type bench struct {
 	mu      sync.Mutex
 	present map[string]*fakedev.Device
 	denied  map[string]bool
+	// grant, when set, is the daemon's Grant.
+	grant func(hidraw.Node) (*udev.Grant, string)
 }
 
 func newBench() *bench {
@@ -68,7 +71,7 @@ func (b *bench) open(n hidraw.Node) (*hidpp.Device, error) {
 
 func start(t *testing.T, b *bench) (*Daemon, context.CancelFunc, chan struct{}) {
 	t.Helper()
-	d := New(Options{Version: "test", Scan: b.scan, Open: b.open, PollEvery: time.Hour})
+	d := New(Options{Version: "test", Scan: b.scan, Open: b.open, Grant: b.grant, PollEvery: time.Hour})
 	ctx, cancel := context.WithCancel(context.Background())
 	hot := make(chan struct{}, 1)
 	done := make(chan struct{})
@@ -143,11 +146,18 @@ func TestANodeTheUserMayNotOpenIsReported(t *testing.T) {
 	b := newBench()
 	b.plug("/dev/hidraw6", fakedev.G502HeroAsFound())
 	b.denied["/dev/hidraw6"] = true
+	b.grant = func(n hidraw.Node) (*udev.Grant, string) {
+		return &udev.Grant{File: "/etc/udev/rules.d/70-logimarchy-046d-c08b.rules", Command: "add " + n.Path}, ""
+	}
 	d, _, hot := start(t, b)
 	waitFor(t, "the denied node", func() bool { return len(d.Status().Devices) == 1 })
 	s := d.Status()
 	if s.Ready || s.Devices[0].Access != "denied" {
 		t.Fatalf("status %+v", s)
+	}
+	// It comes with what adding it takes.
+	if add := s.Devices[0].Add; add == nil || add.Command != "add /dev/hidraw6" {
+		t.Errorf("add = %+v", add)
 	}
 	// The rule arrives; the next rescan opens it.
 	b.mu.Lock()

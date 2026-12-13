@@ -73,10 +73,13 @@ plugin is enabled and stops it when it is not.
 ### Device access
 
 Logitech's HID interfaces belong to root until a rule gives your login session
-access to them. Adding it is a one-time step with administrator rights;
-[device-access.md](device-access.md) has the rule and how to add
-it, and the panel shows it too and says when it is missing. `logimarchy
-access` says which interfaces can be opened.
+access to them. Each device is added once, by you, with a rule for its own
+HID++ interface alone: a device not added yet has a dimmed card, and its page
+shows the command, which needs your password. Logimarchy never runs it for
+you. [device-access.md](device-access.md) explains what the command does and
+how to take the access back; `logimarchy access` says which interfaces can be
+opened, and `logimarchy access --commands` prints the command for each device
+not added yet.
 
 Macros also need your user in the `input` group, for the mouse's keys and the
 virtual keyboard they are typed on. The panel says when that is missing.
@@ -177,6 +180,8 @@ logimarchy edit --profile 1 --dpi 400,800,1600 --default 2
                                    # three steps, starting on 800, after a
                                    # check and a backup
 logimarchy access                  # which interfaces can be opened, and why not
+logimarchy access --commands       # the command that adds each device not
+                                   # added yet
 logimarchy probe                   # what each device is and can do; reads only
 logimarchy backup                  # save each device's onboard memory
 logimarchy backups                 # the mouse's backups, newest first
@@ -208,8 +213,9 @@ omarchy plugin remove karamble.logimarchy --yes
 Removing or disabling the plugin stops the helper by itself, which lets go of
 every device and removes the virtual keyboard. What stays is
 `~/.config/logimarchy`, with your settings and the backups of your devices'
-memory, and the device access rule; deleting either without being asked would
-be the wrong default. What you saved into a device stays in it, which is the
+memory, and the device access rules you added; deleting either without being
+asked would be the wrong default. [device-access.md](device-access.md#removing-access)
+shows how to remove the rules. What you saved into a device stays in it, which is the
 point.
 
 ## Building and testing

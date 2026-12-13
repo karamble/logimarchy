@@ -118,7 +118,7 @@ func runDaemon(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		Open:    openNode,
 		OpenBus: openBus,
 		Attach:  attachSlot,
-		Rule:    probe.ReadRule,
+		Grant:   probe.GrantFor,
 		Log:     log,
 		Store:   cfg,
 		Macros:  macro.Real(desktopLayout),

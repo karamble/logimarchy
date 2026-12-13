@@ -58,6 +58,8 @@ Panel {
   readonly property string iconKeyboard: "\u{F030C}"
   // md-file-document
   readonly property string iconGuide: "\u{F0219}"
+  // md-content-copy
+  readonly property string iconCopy: "\u{F018F}"
   // md-cog
   readonly property string iconSettings: "\u{F0493}"
 
@@ -65,9 +67,11 @@ Panel {
 
   readonly property var status: root.service ? root.service.status : null
   readonly property var devices: root.status && root.status.devices ? root.status.devices : []
-  readonly property int deniedCount: root.devices.filter(d => d.access !== "ok").length
-  readonly property bool needsAccess: root.connected && root.deniedCount > 0
-  readonly property var rule: root.status && root.status.rule ? root.status.rule : null
+  // A device Logimarchy can see but not open has not been added yet: each is
+  // added by hand, with the rule for its own HID++ interface. Only when none
+  // is added does the bar ask for attention, so a Logitech device the user
+  // leaves out on purpose does not nag.
+  readonly property bool noneAdded: root.connected && root.devices.length > 0 && root.devices.every(d => d.access !== "ok")
 
   // The first mouse with onboard profiles, which the controls below act on.
   readonly property var mouse: {
@@ -96,18 +100,28 @@ Panel {
   // ---- tabs
 
   // The cards at the top are tabs: the panel shows the settings of one
-  // device at a time. pickedKey is the card last clicked; until one is, or
-  // once that device is gone, the mouse is shown, else the first device
-  // that answers.
+  // device at a time, or for a device not added yet, how to add it.
+  // pickedKey is the card last clicked; until one is, or once that device is
+  // gone, the mouse is shown, else the first device that answers, else the
+  // first one not added.
   property string pickedKey: ""
-  readonly property var tabDevices: root.devices.filter(d => d.access === "ok")
+  readonly property var tabDevices: root.devices
   readonly property var shownDevice: {
     for (let i = 0; i < root.tabDevices.length; i++)
       if (root.tabDevices[i].key === root.pickedKey) return root.tabDevices[i]
+    // A device not added yet is keyed by its node, and once added by its
+    // id and unit; the node keeps the one just added on screen.
+    for (let i = 0; i < root.tabDevices.length; i++) {
+      const n = root.tabDevices[i].node
+      if (n && n.path === root.pickedKey) return root.tabDevices[i]
+    }
     if (root.mouse) return root.mouse
+    for (let i = 0; i < root.tabDevices.length; i++)
+      if (root.tabDevices[i].access === "ok") return root.tabDevices[i]
     return root.tabDevices.length > 0 ? root.tabDevices[0] : null
   }
   readonly property string shownKey: root.shownDevice ? root.shownDevice.key : ""
+  readonly property bool shownNotAdded: !!root.shownDevice && root.shownDevice.access !== "ok"
 
   function showDevice(key) {
     root.settingsOpen = false
@@ -1119,7 +1133,8 @@ Panel {
 
   // One line of what a device is doing now.
   function deviceDetail(d) {
-    if (d.access !== "ok") return strings.t("device.denied")
+    if (d.access === "denied") return strings.t("device.notAdded")
+    if (d.access !== "ok") return strings.t("device.openFailed")
     if (!d.protocol) return strings.t("device.probing")
     let parts = []
     // A device behind a receiver says so first.
@@ -1144,6 +1159,25 @@ Panel {
 
   function checkAccessAgain() {
     if (root.service) root.service.request("rescan", {}, null)
+  }
+
+  // What adding the device shown takes, when it is one not added yet.
+  readonly property var shownAdd: root.shownNotAdded && root.shownDevice.add ? root.shownDevice.add : null
+  // The device whose command was copied last, for the button to say so.
+  property string copiedKey: ""
+  Timer {
+    id: copiedTimer
+    interval: 2500
+    onTriggered: root.copiedKey = ""
+  }
+
+  // Puts the shown device's command on the clipboard. wl-copy gets it as
+  // one argument, with no shell in between, as Omarchy's own panels do.
+  function copyAddCommand() {
+    if (!root.shownAdd) return
+    Quickshell.execDetached(["/usr/bin/wl-copy", "--", root.shownAdd.command])
+    root.copiedKey = root.shownKey
+    copiedTimer.restart()
   }
 
   // ---- building the helper
@@ -1281,7 +1315,7 @@ Panel {
     if (root.protocolMismatch || root.helperStale) return "stale"
     if (root.serviceError !== "" && !root.connected) return "error"
     if (!root.connected) return "starting"
-    if (root.needsAccess) return "access"
+    if (root.noneAdded) return "access"
     return "ok"
   }
 
@@ -1501,59 +1535,6 @@ Panel {
             font.pixelSize: Style.font.body
           }
 
-          // Access: the udev rule is missing or not applied yet. The commands
-          // live in docs/, which the marketplace scan leaves out; the panel
-          // points there and offers to look again.
-          Column {
-            width: parent.width
-            visible: root.needsAccess
-            spacing: Style.space(6)
-
-            Text {
-              textFormat: Text.PlainText
-              width: parent.width
-              wrapMode: Text.WordWrap
-              text: strings.tn("access.denied", root.deniedCount).arg(root.deniedCount)
-              color: root.textColor
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.body
-            }
-            Text {
-              textFormat: Text.PlainText
-              width: parent.width
-              wrapMode: Text.WordWrap
-              text: root.rule && root.rule.installed
-                ? strings.t("access.ruleNotApplied").arg(root.rule.path)
-                : strings.t("access.ruleMissing")
-              color: Util.alpha(root.textColor, 0.7)
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-            Row {
-              spacing: Style.space(6)
-              Button {
-                text: strings.t("action.openGuide")
-                iconText: root.iconGuide
-                bordered: true
-                foreground: root.textColor
-                accent: Commons.Color.accent
-                fontFamily: root.fontFamily
-                fontSize: Style.font.body
-                onClicked: root.openGuide()
-              }
-              Button {
-                text: strings.t("action.checkAgain")
-                iconText: root.iconRefresh
-                bordered: true
-                foreground: root.textColor
-                accent: Commons.Color.accent
-                fontFamily: root.fontFamily
-                fontSize: Style.font.body
-                onClicked: root.checkAccessAgain()
-              }
-            }
-          }
-
           // Another program that drives the same devices: Logimarchy writes
           // nothing to a device's memory while it runs.
           Text {
@@ -1636,13 +1617,116 @@ Panel {
                 detail: root.deviceDetail(modelData)
                 ink: root.textColor
                 fontFamily: root.fontFamily
+                // Not added yet: dimmed, but a tab like the rest, whose
+                // page says how to add it.
                 dim: modelData.access !== "ok"
-                urgent: modelData.access !== "ok"
+                urgent: modelData.access === "error"
                 urgentColor: Commons.Color.urgent
                 accent: Commons.Color.accent
-                tab: modelData.access === "ok" && root.tabDevices.length > 1
-                selected: !root.settingsOpen && modelData.access === "ok" && modelData.key === root.shownKey
-                onClicked: if (modelData.access === "ok") root.showDevice(modelData.key)
+                tab: root.tabDevices.length > 1
+                selected: !root.settingsOpen && modelData.key === root.shownKey
+                onClicked: root.showDevice(modelData.key)
+              }
+            }
+          }
+
+          // A device not added yet: how to add it. Nothing is added for the
+          // user. The helper builds the command for this device's own HID++
+          // interface from numbers it read in sysfs, the card shows it in
+          // full, and the user runs it in a terminal; the device turns into
+          // a normal tab once udev applies the rule. The command arrives in
+          // the status, so no privileged wording lives in this file.
+          Column {
+            width: parent.width
+            visible: !root.settingsOpen && root.shownNotAdded
+            spacing: Style.space(8)
+
+            PanelSectionHeader {
+              text: root.shownNotAdded && root.shownDevice.access === "denied" ? strings.t("add.title") : strings.t("add.failedTitle")
+              foreground: root.textColor
+              fontFamily: root.fontFamily
+            }
+            Text {
+              width: parent.width
+              wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: {
+                if (!root.shownNotAdded) return ""
+                if (root.shownDevice.access !== "denied") return String(root.shownDevice.error || "")
+                if (!root.shownAdd) return strings.t("add.cannot").arg(String(root.shownDevice.addError || ""))
+                return root.shownAdd.added ? strings.t("add.notApplied") : strings.t("add.how")
+              }
+              color: root.textColor
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+            }
+            Rectangle {
+              width: parent.width
+              visible: !!root.shownAdd
+              height: commandText.implicitHeight + Style.space(16)
+              radius: Style.cornerRadius
+              color: Util.alpha(root.textColor, 0.06)
+              border.width: 1
+              border.color: Util.alpha(root.textColor, 0.2)
+              TextEdit {
+                id: commandText
+                x: Style.space(8)
+                y: Style.space(8)
+                width: parent.width - Style.space(16)
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.WrapAnywhere
+                textFormat: TextEdit.PlainText
+                text: root.shownAdd ? root.shownAdd.command : ""
+                color: root.textColor
+                selectionColor: Commons.Color.accent
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+            }
+            Text {
+              width: parent.width
+              visible: !!root.shownAdd
+              wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: root.shownAdd ? strings.t("add.what").arg(root.shownAdd.file) : ""
+              color: Util.alpha(root.textColor, 0.7)
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            Flow {
+              width: parent.width
+              spacing: Style.space(6)
+              Button {
+                visible: !!root.shownAdd
+                text: root.copiedKey !== "" && root.copiedKey === root.shownKey ? strings.t("add.copied") : strings.t("add.copy")
+                iconText: root.iconCopy
+                bordered: true
+                foreground: root.textColor
+                accent: Commons.Color.accent
+                fontFamily: root.fontFamily
+                fontSize: Style.font.body
+                onClicked: root.copyAddCommand()
+              }
+              Button {
+                text: strings.t("action.openGuide")
+                iconText: root.iconGuide
+                bordered: true
+                foreground: root.textColor
+                accent: Commons.Color.accent
+                fontFamily: root.fontFamily
+                fontSize: Style.font.body
+                onClicked: root.openGuide()
+              }
+              Button {
+                text: strings.t("action.checkAgain")
+                iconText: root.iconRefresh
+                bordered: true
+                foreground: root.textColor
+                accent: Commons.Color.accent
+                fontFamily: root.fontFamily
+                fontSize: Style.font.body
+                onClicked: root.checkAccessAgain()
               }
             }
           }

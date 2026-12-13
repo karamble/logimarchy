@@ -22,8 +22,9 @@ cd ~/.config/omarchy/plugins/karamble.logimarchy && make
 
 The helper is built on your machine from source (Go 1.26 or newer; no
 binaries are shipped). Skip the `make` and the panel offers a Build button.
-Your devices need a one-time access rule, which the panel shows you, and
-[docs/device-access.md](docs/device-access.md) explains.
+Then add each device once: click its card and the panel shows the one
+command that opens that device's HID++ interface to you, and nothing more.
+[docs/device-access.md](docs/device-access.md) explains it.
 
 To update: `omarchy plugin update karamble.logimarchy`, then `make` again.
 
@@ -55,15 +56,16 @@ omarchy plugin remove karamble.logimarchy --yes
 ```
 
 The helper stops and lets go of every device. Your settings and the backups
-of your devices' memory stay in `~/.config/logimarchy`, and the access rule
-stays until you remove it: see
-[docs/device-access.md](docs/device-access.md#removing-it).
+of your devices' memory stay in `~/.config/logimarchy`, and the access rules
+you added stay until you remove them: see
+[docs/device-access.md](docs/device-access.md#removing-access).
 
 ## More
 
 - [docs/guide.md](docs/guide.md): devices, how writes are kept safe, macros,
   per-app profiles, the command line, and removal
-- [docs/device-access.md](docs/device-access.md): the access rule
+- [docs/device-access.md](docs/device-access.md): adding a device, and
+  taking its access back
 - [docs/FAQ.md](docs/FAQ.md): the toolchain and common questions
 - [docs/hardware-tests.md](docs/hardware-tests.md): what was tried on real
   hardware, and how it went

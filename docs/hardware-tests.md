@@ -333,3 +333,29 @@ Recorded from the mouse's own keyboard interface while it typed: Shift
 (Linux key 42) went down before H and up after it, AltGr (100) the same
 around q, the 102nd key and +, and no F13 came at all. The text came from
 the mouse, not from the helper.
+
+## 2026-12-13: per-device access rules
+
+The access rule went from one rule for every Logitech hidraw node to one rule
+per device, for its HID++ interface alone. The rules Logimarchy builds for the
+two devices were dry-run with `udevadm test --action=add
+--extra-rules-dir=DIR` against every hidraw node, with a test tag in place of
+`uaccess` so the run could be told apart from the old rule still installed:
+
+| Node | Device | Interface | Tagged |
+|---|---|---|---|
+| hidraw3 | G Pro keyboard | 0, boot keyboard | no |
+| hidraw4 | G Pro keyboard | 1, HID++ | yes |
+| hidraw5 | G502 SE HERO | 0, boot mouse | no |
+| hidraw6 | G502 SE HERO | 1, HID++ | yes |
+| hidraw0 | not Logitech | | no |
+
+`udevadm verify` accepted both files. The condition a receiver's rule adds,
+to leave out the nodes of the devices paired with it, was run the same way on
+hidraw6, whose path has the shape of a receiver's own node, and left it
+tagged; that it leaves out a paired device's node is checked against udev's
+matching rules in the unit tests, as no receiver was at hand.
+
+Interface 1 carries more than HID++ on both devices: the mouse's key events
+(its event node is the keyboard on interface 01) and, on the keyboard, a
+keyboard report. The access docs say so.

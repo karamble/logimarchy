@@ -28,7 +28,9 @@ when they cannot. Those marked * need the daemon, which runs while the
 plugin is enabled.
 
 devices:
-  access           which Logitech interfaces can be opened, and why not
+  access [--commands]
+                   which Logitech interfaces can be opened, and the command
+                   that adds each one not added yet
   probe [--redact] what every reachable device is and can do; reads only
   status           the daemon's view of every device, or a fresh probe without it
   watch          * the daemon's events as they happen, one per line

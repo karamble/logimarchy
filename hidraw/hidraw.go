@@ -113,16 +113,20 @@ func ParseDescriptor(d []byte) Reports {
 
 // Node is one hidraw interface of a Logitech device.
 type Node struct {
-	Name    string  `json:"node"`
-	Path    string  `json:"path"`
-	USBID   string  `json:"id"`
-	Bus     uint16  `json:"bus"`
-	Vendor  uint16  `json:"-"`
-	Product uint16  `json:"-"`
-	HIDName string  `json:"hidName"`
-	Phys    string  `json:"phys,omitempty"`
-	Driver  string  `json:"driver,omitempty"`
-	Reports Reports `json:"reports"`
+	Name    string `json:"node"`
+	Path    string `json:"path"`
+	USBID   string `json:"id"`
+	Bus     uint16 `json:"bus"`
+	Vendor  uint16 `json:"-"`
+	Product uint16 `json:"-"`
+	HIDName string `json:"hidName"`
+	Phys    string `json:"phys,omitempty"`
+	Driver  string `json:"driver,omitempty"`
+	// Interface is the USB interface the node belongs to, as its
+	// bInterfaceNumber in sysfs says, or -1 for a node that is not on a
+	// USB interface, such as a Bluetooth device's.
+	Interface int     `json:"interface"`
+	Reports   Reports `json:"reports"`
 	// Receiver marks a receiver, LIGHTSPEED, Unifying or Bolt, which speaks
 	// HID++ 1.0 itself and carries the devices paired with it, each in a
 	// slot.
@@ -208,17 +212,22 @@ func nodeNumber(name string) int {
 
 func readNode(classDir, name string) (Node, bool) {
 	dev := filepath.Join(classDir, name, "device")
-	// The kernel's receiver driver gives each paired device a HID device of
-	// its own, under the receiver's. Those are reached through the
-	// receiver, so they are left out rather than handled twice.
-	if real, err := filepath.EvalSymlinks(dev); err == nil && hidDir.MatchString(filepath.Base(filepath.Dir(real))) {
-		return Node{}, false
+	n := Node{Name: name, Path: filepath.Join("/dev", name), Interface: -1}
+	if real, err := filepath.EvalSymlinks(dev); err == nil {
+		parent := filepath.Dir(real)
+		// The kernel's receiver driver gives each paired device a HID
+		// device of its own, under the receiver's. Those are reached
+		// through the receiver, so they are left out rather than handled
+		// twice.
+		if hidDir.MatchString(filepath.Base(parent)) {
+			return Node{}, false
+		}
+		n.Interface = interfaceNumber(parent)
 	}
 	uevent, err := os.ReadFile(filepath.Join(dev, "uevent"))
 	if err != nil {
 		return Node{}, false
 	}
-	n := Node{Name: name, Path: filepath.Join("/dev", name)}
 	if !parseUevent(string(uevent), &n) {
 		return Node{}, false
 	}
@@ -231,6 +240,21 @@ func readNode(classDir, name string) (Node, bool) {
 		n.Driver = filepath.Base(target)
 	}
 	return n, true
+}
+
+// interfaceNumber reads the bInterfaceNumber of the USB interface at dir,
+// which sysfs writes as two hex digits, or says -1 when dir is not a USB
+// interface or the value does not parse.
+func interfaceNumber(dir string) int {
+	b, err := os.ReadFile(filepath.Join(dir, "bInterfaceNumber"))
+	if err != nil {
+		return -1
+	}
+	v, err := strconv.ParseUint(strings.TrimSpace(string(b)), 16, 8)
+	if err != nil {
+		return -1
+	}
+	return int(v)
 }
 
 // parseUevent fills the bus, ids and names from a hidraw parent's uevent,

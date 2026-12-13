@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/karamble/logimarchy/hidraw"
+	"github.com/karamble/logimarchy/proto"
 )
 
 // isolate points the config directory at a temporary one and hides every
@@ -49,7 +50,7 @@ func TestDaemonGreetsAnswersAndStopsAtEOF(t *testing.T) {
 	if len(lines) == 0 || lines[0]["ev"] != "hello" {
 		t.Fatalf("first line is %v, want the hello event", lines)
 	}
-	if p := lines[0]["data"].(map[string]any)["protocol"]; p != float64(1) {
+	if p := lines[0]["data"].(map[string]any)["protocol"]; p != float64(proto.Version) {
 		t.Errorf("hello protocol = %v", p)
 	}
 	replies := map[float64]map[string]any{}

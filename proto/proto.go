@@ -24,7 +24,7 @@ import (
 // Version is the protocol this build speaks. The daemon announces it in its
 // hello event, and the panel compares it with its own, so a panel newer or
 // older than the binary says "rebuild" instead of misreading replies.
-const Version = 1
+const Version = 2
 
 // MaxLine bounds one line in either direction. A line past it is answered
 // with an error and skipped rather than ending the session.
