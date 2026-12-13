@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "karamble.logimarchy",
+  "name": "Logimarchy",
+  "version": "0.1.0",
+  "author": "karamble",
+  "license": "ISC",
+  "description": "Logitech G mice and keyboards from the bar: DPI, buttons, lighting, macros and per-app profiles, without G HUB",
+  "repository": "https://github.com/karamble/logimarchy",
+  "kinds": [
+    "bar-widget",
+    "service"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml",
+    "service": "Service.qml"
+  },
+  "barWidget": {
+    "displayName": "Logimarchy",
+    "description": "DPI, buttons, lighting and macros for Logitech G mice and keyboards",
+    "category": "Hardware",
+    "aliases": [
+      "logitech",
+      "mouse",
+      "keyboard",
+      "dpi",
+      "lighting",
+      "rgb",
+      "macros",
+      "hidpp"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "barShows": "dpi"
+    },
+    "schema": [
+      {
+        "key": "barShows",
+        "type": "string",
+        "label": "Bar shows",
+        "description": "What the bar mark carries besides the mouse glyph: the live DPI, the active onboard profile, or the glyph alone.",
+        "defaultValue": "dpi"
+      }
+    ]
+  }
+}

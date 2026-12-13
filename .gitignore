@@ -1,0 +1,12 @@
+# The helper is built on each machine from this source; nothing built is
+# committed.
+bin/
+
+# A failed lint leaves the Omarchy shell symlinked in here.
+.lintroot/
+
+# Go by-products: test binaries from go test -c, coverage and profiles.
+*.test
+*.out
+*.prof
+coverage.*
