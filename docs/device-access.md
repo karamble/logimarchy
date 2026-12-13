@@ -124,7 +124,18 @@ sudo udevadm control --reload-rules
 
 `logimarchy access` lists the files under `rules`. Removing a file stops new
 access at once; a device plugged in now keeps it until it is unplugged or the
-machine restarts.
+machine restarts. To take it back right away, clear the access list of the
+device's node, which `logimarchy access` names:
+
+```
+sudo setfacl -b /dev/hidraw6
+```
+
+or of every Logitech node at once:
+
+```
+for n in $(grep -l '^HID_ID=.*:0000046D:' /sys/class/hidraw/hidraw*/device/uevent | cut -d/ -f5); do sudo setfacl -b /dev/$n; done
+```
 
 Removing the plugin does not remove the rules, because the plugin never
 installed them. A rule on its own does nothing without a program that uses
