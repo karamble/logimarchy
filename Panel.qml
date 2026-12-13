@@ -72,6 +72,9 @@ Panel {
   // is added does the bar ask for attention, so a Logitech device the user
   // leaves out on purpose does not nag.
   readonly property bool noneAdded: root.connected && root.devices.length > 0 && root.devices.every(d => d.access !== "ok")
+  // The rule an earlier guide had users install, which opens every Logitech
+  // interface whether a device was added or not, while it is still there.
+  readonly property var legacyRule: root.connected && root.status && root.status.legacyRule ? root.status.legacyRule : null
 
   // The first mouse with onboard profiles, which the controls below act on.
   readonly property var mouse: {
@@ -1163,22 +1166,6 @@ Panel {
 
   // What adding the device shown takes, when it is one not added yet.
   readonly property var shownAdd: root.shownNotAdded && root.shownDevice.add ? root.shownDevice.add : null
-  // The device whose command was copied last, for the button to say so.
-  property string copiedKey: ""
-  Timer {
-    id: copiedTimer
-    interval: 2500
-    onTriggered: root.copiedKey = ""
-  }
-
-  // Puts the shown device's command on the clipboard. wl-copy gets it as
-  // one argument, with no shell in between, as Omarchy's own panels do.
-  function copyAddCommand() {
-    if (!root.shownAdd) return
-    Quickshell.execDetached(["/usr/bin/wl-copy", "--", root.shownAdd.command])
-    root.copiedKey = root.shownKey
-    copiedTimer.restart()
-  }
 
   // ---- building the helper
 
@@ -1315,7 +1302,7 @@ Panel {
     if (root.protocolMismatch || root.helperStale) return "stale"
     if (root.serviceError !== "" && !root.connected) return "error"
     if (!root.connected) return "starting"
-    if (root.noneAdded) return "access"
+    if (root.legacyRule || root.noneAdded) return "access"
     return "ok"
   }
 
@@ -1352,7 +1339,7 @@ Panel {
       case "stale": return strings.t("tooltip.stale")
       case "error": return strings.t("tooltip.error").arg(root.serviceError)
       case "starting": return strings.t("tooltip.starting")
-      case "access": return strings.t("tooltip.access")
+      case "access": return root.legacyRule ? strings.t("tooltip.legacy") : strings.t("tooltip.access")
       }
       if (root.devices.length === 0) return strings.t("tooltip.noDevices")
       let lines = [strings.t("tooltip.ok")]
@@ -1535,6 +1522,74 @@ Panel {
             font.pixelSize: Style.font.body
           }
 
+          // An old rule from an earlier guide is still installed. It opens
+          // every Logitech interface, added or not, so it comes first. As
+          // with adding a device, the command comes from the helper and the
+          // user runs it; nothing here does.
+          Column {
+            width: parent.width
+            visible: !!root.legacyRule
+            spacing: Style.space(8)
+
+            PanelSectionHeader {
+              text: strings.t("legacy.title")
+              foreground: Commons.Color.urgent
+              fontFamily: root.fontFamily
+            }
+            Text {
+              width: parent.width
+              wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: root.legacyRule ? strings.t("legacy.why").arg(root.legacyRule.file) : ""
+              color: root.textColor
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+            }
+            CommandBox {
+              width: parent.width
+              command: root.legacyRule ? root.legacyRule.command : ""
+              ink: root.textColor
+              accent: Commons.Color.accent
+              fontFamily: root.fontFamily
+              copyLabel: strings.t("add.copy")
+              copiedLabel: strings.t("add.copied")
+              copyIcon: root.iconCopy
+            }
+            Text {
+              width: parent.width
+              wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: strings.t("legacy.what")
+              color: Util.alpha(root.textColor, 0.7)
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            Flow {
+              width: parent.width
+              spacing: Style.space(6)
+              Button {
+                text: strings.t("action.openGuide")
+                iconText: root.iconGuide
+                bordered: true
+                foreground: root.textColor
+                accent: Commons.Color.accent
+                fontFamily: root.fontFamily
+                fontSize: Style.font.body
+                onClicked: root.openGuide()
+              }
+              Button {
+                text: strings.t("action.checkAgain")
+                iconText: root.iconRefresh
+                bordered: true
+                foreground: root.textColor
+                accent: Commons.Color.accent
+                fontFamily: root.fontFamily
+                fontSize: Style.font.body
+                onClicked: root.checkAccessAgain()
+              }
+            }
+          }
+
           // Another program that drives the same devices: Logimarchy writes
           // nothing to a device's memory while it runs.
           Text {
@@ -1660,29 +1715,16 @@ Panel {
               font.family: root.fontFamily
               font.pixelSize: Style.font.body
             }
-            Rectangle {
+            CommandBox {
               width: parent.width
               visible: !!root.shownAdd
-              height: commandText.implicitHeight + Style.space(16)
-              radius: Style.cornerRadius
-              color: Util.alpha(root.textColor, 0.06)
-              border.width: 1
-              border.color: Util.alpha(root.textColor, 0.2)
-              TextEdit {
-                id: commandText
-                x: Style.space(8)
-                y: Style.space(8)
-                width: parent.width - Style.space(16)
-                readOnly: true
-                selectByMouse: true
-                wrapMode: TextEdit.WrapAnywhere
-                textFormat: TextEdit.PlainText
-                text: root.shownAdd ? root.shownAdd.command : ""
-                color: root.textColor
-                selectionColor: Commons.Color.accent
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.caption
-              }
+              command: root.shownAdd ? root.shownAdd.command : ""
+              ink: root.textColor
+              accent: Commons.Color.accent
+              fontFamily: root.fontFamily
+              copyLabel: strings.t("add.copy")
+              copiedLabel: strings.t("add.copied")
+              copyIcon: root.iconCopy
             }
             Text {
               width: parent.width
@@ -1697,17 +1739,6 @@ Panel {
             Flow {
               width: parent.width
               spacing: Style.space(6)
-              Button {
-                visible: !!root.shownAdd
-                text: root.copiedKey !== "" && root.copiedKey === root.shownKey ? strings.t("add.copied") : strings.t("add.copy")
-                iconText: root.iconCopy
-                bordered: true
-                foreground: root.textColor
-                accent: Commons.Color.accent
-                fontFamily: root.fontFamily
-                fontSize: Style.font.body
-                onClicked: root.copyAddCommand()
-              }
               Button {
                 text: strings.t("action.openGuide")
                 iconText: root.iconGuide

@@ -25,6 +25,25 @@ type bench struct {
 	denied  map[string]bool
 	// grant, when set, is the daemon's Grant.
 	grant func(hidraw.Node) (*udev.Grant, string)
+	// legacy is the old rule the daemon finds, or nil.
+	legacy *udev.Legacy
+}
+
+// canOpen answers as the access check does: a denied node is an access
+// error.
+func (b *bench) canOpen(n hidraw.Node) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.denied[n.Path] {
+		return &hidraw.AccessError{Path: n.Path, Err: syscall.EACCES}
+	}
+	return nil
+}
+
+func (b *bench) findLegacy() *udev.Legacy {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.legacy
 }
 
 func newBench() *bench {
@@ -71,7 +90,7 @@ func (b *bench) open(n hidraw.Node) (*hidpp.Device, error) {
 
 func start(t *testing.T, b *bench) (*Daemon, context.CancelFunc, chan struct{}) {
 	t.Helper()
-	d := New(Options{Version: "test", Scan: b.scan, Open: b.open, Grant: b.grant, PollEvery: time.Hour})
+	d := New(Options{Version: "test", Scan: b.scan, Open: b.open, Grant: b.grant, Legacy: b.findLegacy, CanOpen: b.canOpen, PollEvery: time.Hour})
 	ctx, cancel := context.WithCancel(context.Background())
 	hot := make(chan struct{}, 1)
 	done := make(chan struct{})
@@ -165,6 +184,41 @@ func TestANodeTheUserMayNotOpenIsReported(t *testing.T) {
 	b.mu.Unlock()
 	hot <- struct{}{}
 	waitFor(t, "access", func() bool { s := d.Status(); return s.Ready && probed(d, 1)() })
+}
+
+// Access taken back from a device the daemon holds open, as clearing what
+// an old rule opened does, lets go of it, so it shows as not added instead
+// of working on a handle opened before.
+func TestAccessTakenBackLetsGoOfTheDevice(t *testing.T) {
+	b := newBench()
+	b.plug("/dev/hidraw6", fakedev.G502HeroAsFound())
+	d, _, hot := start(t, b)
+	waitFor(t, "the mouse", probed(d, 1))
+	b.mu.Lock()
+	b.denied["/dev/hidraw6"] = true
+	b.mu.Unlock()
+	hot <- struct{}{}
+	waitFor(t, "the mouse to be let go of", func() bool {
+		s := d.Status()
+		return len(s.Devices) == 1 && s.Devices[0].Access == "denied"
+	})
+}
+
+// The old rule shows in the status while it is installed, and its going is
+// a change the status is sent again for.
+func TestLegacyRuleIsReported(t *testing.T) {
+	b := newBench()
+	b.legacy = &udev.Legacy{File: "/etc/udev/rules.d/70-logimarchy.rules", Command: "take it out"}
+	d, _, hot := start(t, b)
+	waitFor(t, "the old rule", func() bool { return d.Status().LegacyRule != nil })
+	if got := d.Status().LegacyRule.Command; got != "take it out" {
+		t.Errorf("command = %q", got)
+	}
+	b.mu.Lock()
+	b.legacy = nil
+	b.mu.Unlock()
+	hot <- struct{}{}
+	waitFor(t, "the old rule to go", func() bool { return d.Status().LegacyRule == nil })
 }
 
 // A session gets the status first and again on every change, and its

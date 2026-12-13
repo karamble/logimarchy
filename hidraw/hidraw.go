@@ -202,6 +202,29 @@ func Scan(classDir string) ([]Node, error) {
 	return nodes, nil
 }
 
+// NodesOf lists the names of every hidraw node under classDir whose device
+// is the vendor's, sorted by number: every interface, HID++ or not, and the
+// nodes the kernel makes for the devices paired with a receiver.
+func NodesOf(classDir string, vendor uint16) []string {
+	entries, err := os.ReadDir(classDir)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		uevent, err := os.ReadFile(filepath.Join(classDir, e.Name(), "device", "uevent"))
+		if err != nil {
+			continue
+		}
+		var n Node
+		if parseUevent(string(uevent), &n) && n.Vendor == vendor {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Slice(names, func(i, j int) bool { return nodeNumber(names[i]) < nodeNumber(names[j]) })
+	return names
+}
+
 func nodeNumber(name string) int {
 	n, err := strconv.Atoi(strings.TrimPrefix(name, "hidraw"))
 	if err != nil {

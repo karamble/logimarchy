@@ -109,6 +109,11 @@ func TestScanKeepsLogitechHIDPPNodesInNumericOrder(t *testing.T) {
 	if got, want := strings.Join(names, ","), "hidraw4,hidraw6,hidraw10"; got != want {
 		t.Fatalf("got %s, want %s", got, want)
 	}
+	// Every Logitech node, HID++ or not, for clearing what an old rule
+	// opened; the SteelSeries one and the garbled one are not.
+	if got := strings.Join(NodesOf(class, VendorLogitech), ","); got != "hidraw4,hidraw5,hidraw6,hidraw10" {
+		t.Errorf("NodesOf = %s", got)
+	}
 	if n := nodes[1]; n.ID() != "046d:c08b" || n.Bus != BusUSB || n.Path != "/dev/hidraw6" || !n.Reports.Short {
 		t.Errorf("mouse node: %+v", n)
 	}

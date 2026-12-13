@@ -119,6 +119,8 @@ func runDaemon(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		OpenBus: openBus,
 		Attach:  attachSlot,
 		Grant:   probe.GrantFor,
+		Legacy:  probe.LegacyRule,
+		CanOpen: func(n hidraw.Node) error { return hidraw.CanOpen(n.Path) },
 		Log:     log,
 		Store:   cfg,
 		Macros:  macro.Real(desktopLayout),

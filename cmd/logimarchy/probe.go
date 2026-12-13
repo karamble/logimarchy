@@ -18,7 +18,8 @@ import (
 
 // runAccess reports whether each Logitech HID++ interface can be opened,
 // and for each that cannot, the rule that would let the user open it and
-// the command that installs it. With --commands it prints those commands
+// the command that installs it, and the old rule of an earlier guide with
+// the command that takes it out. With --commands it prints those commands
 // alone, one per line, to be read and then pasted into a terminal.
 func runAccess(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("access", flag.ContinueOnError)
@@ -34,6 +35,11 @@ func runAccess(args []string, stdout, stderr io.Writer) int {
 	}
 	if !*commands {
 		return printJSON(stdout, stderr, r)
+	}
+	// The old rule comes first: while it is there, every device is open
+	// whether it was added or not.
+	if r.Legacy != nil {
+		fmt.Fprintln(stdout, r.Legacy.Command)
 	}
 	for _, n := range r.Nodes {
 		switch {

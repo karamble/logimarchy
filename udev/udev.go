@@ -31,6 +31,11 @@ const Dir = "/etc/udev/rules.d"
 // a tag added after it would be ignored.
 const prefix = "70-logimarchy-"
 
+// LegacyFile is the rule the guide had users install before devices were
+// added one by one. It opened every Logitech hidraw interface to the user at
+// the seat, so while it is in place a device not added is open anyway.
+const LegacyFile = "70-logimarchy.rules"
+
 // Grant is what adding one device takes: one rule file, and the command
 // that writes it and applies it to the device's node.
 type Grant struct {
@@ -118,10 +123,46 @@ func nodeNumber(name string) (int, error) {
 	return v, nil
 }
 
-// Files lists the rule files in dir (normally Dir) that adding devices put
-// there, sorted.
+// Files lists the rule files in dir (normally Dir) that Logimarchy asked
+// for: one per device added, and the old rule if it is still there.
 func Files(dir string) []string {
-	m, _ := filepath.Glob(filepath.Join(dir, prefix+"*.rules"))
+	m, _ := filepath.Glob(filepath.Join(dir, "70-logimarchy*.rules"))
 	sort.Strings(m)
 	return m
+}
+
+// Legacy is the old rule, still in place, and the command that takes it
+// out and refreshes access on every Logitech node, so that only the devices
+// added one by one stay open.
+type Legacy struct {
+	File    string `json:"file"`
+	Command string `json:"command"`
+}
+
+// FindLegacy reports the old rule in dir (normally Dir), or nil when it is
+// not there. nodes are the names of every Logitech hidraw node, HID++ or
+// not, as hidraw.NodesOf lists them: the old rule gave each an access list,
+// which stays on a node until its device goes away, so the command clears
+// them and has udev apply the rules that remain, which open the devices
+// added again. A name that is not a hidraw node is left out.
+func FindLegacy(dir string, nodes []string) *Legacy {
+	file := filepath.Join(dir, LegacyFile)
+	if _, err := os.Stat(file); err != nil {
+		return nil
+	}
+	var devs, syspaths []string
+	for _, name := range nodes {
+		num, err := nodeNumber(name)
+		if err != nil {
+			continue
+		}
+		devs = append(devs, fmt.Sprintf("/dev/hidraw%d", num))
+		syspaths = append(syspaths, fmt.Sprintf("/sys/class/hidraw/hidraw%d", num))
+	}
+	cmd := fmt.Sprintf("sudo rm %s && sudo udevadm control --reload-rules", file)
+	if len(devs) > 0 {
+		cmd += fmt.Sprintf(" && sudo setfacl -b %s && sudo udevadm trigger --action=add %s",
+			strings.Join(devs, " "), strings.Join(syspaths, " "))
+	}
+	return &Legacy{File: file, Command: cmd}
 }

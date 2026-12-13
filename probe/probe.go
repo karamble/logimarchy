@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/karamble/logimarchy/hidpp"
 	"github.com/karamble/logimarchy/hidraw"
@@ -29,10 +31,13 @@ type NodeAccess struct {
 }
 
 // Access is every Logitech HID++ interface on the machine, and the rule
-// files adding devices put in place.
+// files adding devices put in place. Legacy is the rule an earlier guide had
+// users install, which opens every Logitech interface, while it is still
+// there.
 type Access struct {
-	Rules []string     `json:"rules"`
-	Nodes []NodeAccess `json:"nodes"`
+	Rules  []string     `json:"rules"`
+	Legacy *udev.Legacy `json:"legacy,omitempty"`
+	Nodes  []NodeAccess `json:"nodes"`
 	// Ready is true when every Logitech HID++ interface can be opened.
 	Ready bool `json:"ready"`
 }
@@ -44,7 +49,7 @@ func ScanAccess() (Access, error) {
 	if err != nil {
 		return Access{}, err
 	}
-	r := Access{Rules: udev.Files(udev.Dir), Nodes: []NodeAccess{}, Ready: true}
+	r := Access{Rules: udev.Files(udev.Dir), Legacy: LegacyRule(), Nodes: []NodeAccess{}, Ready: true}
 	if r.Rules == nil {
 		r.Rules = []string{}
 	}
@@ -62,6 +67,15 @@ func ScanAccess() (Access, error) {
 		r.Nodes = append(r.Nodes, a)
 	}
 	return r, nil
+}
+
+// LegacyRule is udev.FindLegacy in udev.Dir, over every Logitech hidraw
+// node on the machine, or nil when the old rule is not there.
+func LegacyRule() *udev.Legacy {
+	if _, err := os.Stat(filepath.Join(udev.Dir, udev.LegacyFile)); err != nil {
+		return nil
+	}
+	return udev.FindLegacy(udev.Dir, hidraw.NodesOf(hidraw.SysfsClass, hidraw.VendorLogitech))
 }
 
 // GrantFor is udev.For with the rule in udev.Dir, as a pointer for JSON, or

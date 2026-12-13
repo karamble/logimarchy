@@ -26,6 +26,35 @@ prints one line per device not added yet, and `logimarchy access` says, for
 every Logitech HID++ interface, whether it can be opened and what adding it
 takes.
 
+## Coming from an earlier version
+
+Logimarchy's first guide had you install one rule,
+`/etc/udev/rules.d/70-logimarchy.rules`, that opened every Logitech hidraw
+interface: every device, added or not, and every interface of each, a
+keyboard's boot interface included. While it is there, the panel shows a card
+about it at the top and the bar is marked; `logimarchy access` reports it
+under `legacy`, and `ls /etc/udev/rules.d/70-logimarchy.rules` finds it too.
+
+The card shows the command that takes it out; `logimarchy access --commands`
+prints it first. On this machine it reads, on one line:
+
+```
+sudo rm /etc/udev/rules.d/70-logimarchy.rules && sudo udevadm control --reload-rules && sudo setfacl -b /dev/hidraw3 /dev/hidraw4 /dev/hidraw5 /dev/hidraw6 && sudo udevadm trigger --action=add /sys/class/hidraw/hidraw3 /sys/class/hidraw/hidraw4 /sys/class/hidraw/hidraw5 /sys/class/hidraw/hidraw6
+```
+
+1. `rm` takes the old rule out, and `udevadm control --reload-rules` has udev
+   read its rules again.
+2. The access the old rule gave stays on a node until its device goes away,
+   so `setfacl -b` clears it, on every Logitech node: the ones Logimarchy uses
+   and the rest.
+3. `udevadm trigger --action=add` has udev apply the rules that remain to
+   those nodes, which opens the devices you added again, and only them.
+
+Unplugging each Logitech device and plugging it back in, or restarting the
+machine, does what steps 2 and 3 do. Logimarchy lets go of a device whose
+access was taken back, so a device you have not added shows as not added
+right away; add the ones you use as described above.
+
 ## What the command does
 
 For the G502 SE HERO on this machine it reads, on one line:
@@ -115,14 +144,15 @@ sudo rm /etc/udev/rules.d/70-logimarchy-046d-c08b.rules
 sudo udevadm control --reload-rules
 ```
 
-Every device Logimarchy was given:
+Every device Logimarchy was given, and the old rule of an earlier version if
+it is still there:
 
 ```
-sudo rm /etc/udev/rules.d/70-logimarchy-*.rules
+sudo rm /etc/udev/rules.d/70-logimarchy*.rules
 sudo udevadm control --reload-rules
 ```
 
-`logimarchy access` lists the files under `rules`. Removing a file stops new
+`logimarchy access` lists the files under `rules`, the old one included. Removing a file stops new
 access at once; a device plugged in now keeps it until it is unplugged or the
 machine restarts. To take it back right away, clear the access list of the
 device's node, which `logimarchy access` names:

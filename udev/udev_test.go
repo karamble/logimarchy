@@ -187,3 +187,63 @@ func TestCommandWritesTheRule(t *testing.T) {
 		}
 	}
 }
+
+// The old rule is found, listed with the rest, and its command takes it out
+// and refreshes every Logitech node it opened, by number alone.
+func TestLegacyRule(t *testing.T) {
+	dir := t.TempDir()
+	if FindLegacy(dir, []string{"hidraw3"}) != nil {
+		t.Fatal("found an old rule that is not there")
+	}
+	old := filepath.Join(dir, LegacyFile)
+	os.WriteFile(old, []byte("KERNEL==\"hidraw*\", ATTRS{idVendor}==\"046d\", TAG+=\"uaccess\"\n"), 0o644)
+	g, _ := For(node("hidraw6", hidraw.BusUSB, 0xc08b, 1), dir)
+	os.WriteFile(g.File, []byte(g.Rule), 0o644)
+	if got := Files(dir); len(got) != 2 || got[0] != g.File || got[1] != old {
+		t.Errorf("files = %v, want the device's rule and the old one", got)
+	}
+	l := FindLegacy(dir, []string{"hidraw3", "hidraw6", "hidraw6;reboot", "../x"})
+	if l == nil || l.File != old {
+		t.Fatalf("legacy = %+v", l)
+	}
+	want := "sudo rm " + old + " && sudo udevadm control --reload-rules" +
+		" && sudo setfacl -b /dev/hidraw3 /dev/hidraw6" +
+		" && sudo udevadm trigger --action=add /sys/class/hidraw/hidraw3 /sys/class/hidraw/hidraw6"
+	if l.Command != want {
+		t.Errorf("command =\n%s\nwant\n%s", l.Command, want)
+	}
+	if l := FindLegacy(dir, nil); l == nil || strings.Contains(l.Command, "setfacl") {
+		t.Errorf("with no nodes: %+v", l)
+	}
+}
+
+// Run by a shell, the old rule's command removes the file and asks udev and
+// setfacl for exactly what it says; sudo, setfacl and udevadm are stand-ins.
+func TestLegacyCommandRuns(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	bin := t.TempDir()
+	log := filepath.Join(bin, "calls.log")
+	os.WriteFile(filepath.Join(bin, "sudo"), []byte("#!/bin/sh\nexec \"$@\"\n"), 0o755)
+	for _, tool := range []string{"udevadm", "setfacl"} {
+		os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\necho "+tool+" \"$@\" >> "+log+"\n"), 0o755)
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, LegacyFile), nil, 0o644)
+	l := FindLegacy(dir, []string{"hidraw4"})
+	cmd := exec.Command(bash, "-c", l.Command)
+	cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v\n%s", l.Command, err, out)
+	}
+	if _, err := os.Stat(l.File); err == nil {
+		t.Error("the old rule is still there")
+	}
+	calls, _ := os.ReadFile(log)
+	want := "udevadm control --reload-rules\nsetfacl -b /dev/hidraw4\nudevadm trigger --action=add /sys/class/hidraw/hidraw4\n"
+	if string(calls) != want {
+		t.Errorf("calls %q, want %q", calls, want)
+	}
+}
