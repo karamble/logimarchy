@@ -109,13 +109,17 @@ func TestScanKeepsLogitechHIDPPNodesInNumericOrder(t *testing.T) {
 	if got, want := strings.Join(names, ","), "hidraw4,hidraw6,hidraw10"; got != want {
 		t.Fatalf("got %s, want %s", got, want)
 	}
-	// Every Logitech node, HID++ or not, for clearing what an old rule
-	// opened; the SteelSeries one and the garbled one are not.
-	if got := strings.Join(NodesOf(class, VendorLogitech), ","); got != "hidraw4,hidraw5,hidraw6,hidraw10" {
-		t.Errorf("NodesOf = %s", got)
-	}
 	if n := nodes[1]; n.ID() != "046d:c08b" || n.Bus != BusUSB || n.Path != "/dev/hidraw6" || !n.Reports.Short {
 		t.Errorf("mouse node: %+v", n)
+	}
+	// Every Logitech node, HID++ or not; the SteelSeries one and the
+	// garbled one are not.
+	var every []string
+	for _, n := range Every(class, VendorLogitech) {
+		every = append(every, n.Name)
+	}
+	if got := strings.Join(every, ","); got != "hidraw4,hidraw5,hidraw6,hidraw10" {
+		t.Errorf("Every = %s", got)
 	}
 	// Not under a USB interface, so no interface number.
 	if nodes[1].Interface != -1 {
@@ -173,6 +177,11 @@ func TestScanMarksReceiversAndSkipsTheirChildren(t *testing.T) {
 	}
 	if nodes[0].Interface != 2 {
 		t.Errorf("receiver interface = %d, want 2", nodes[0].Interface)
+	}
+	// Every keeps both, the paired device's marked.
+	all := Every(class, VendorLogitech)
+	if len(all) != 2 || all[0].Name != "hidraw3" || all[0].Paired || !all[0].Receiver || all[1].Name != "hidraw7" || !all[1].Paired || all[1].Receiver {
+		t.Errorf("Every = %+v", all)
 	}
 	if IsReceiver(0xc08b) || !IsReceiver(0xc547) || !IsReceiver(0xc548) || !IsReceiver(0xc52b) {
 		t.Error("IsReceiver is wrong about a mouse or a receiver")

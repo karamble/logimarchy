@@ -75,6 +75,13 @@ Panel {
   // The rule an earlier guide had users install, which opens every Logitech
   // interface whether a device was added or not, while it is still there.
   readonly property var legacyRule: root.connected && root.status && root.status.legacyRule ? root.status.legacyRule : null
+  // Once the old rule is gone, the access it gave stays on a device until
+  // it is plugged in again. The helper lists the nodes that still have it,
+  // as long as it saw the old rule during this boot; a note says what is
+  // left to do, until dismissed.
+  readonly property var lingering: root.connected && root.status && root.status.lingering ? root.status.lingering : []
+  property bool lingeringDismissed: false
+  readonly property bool legacyNote: !root.legacyRule && root.lingering.length > 0 && !root.lingeringDismissed
 
   // The first mouse with onboard profiles, which the controls below act on.
   readonly property var mouse: {
@@ -1587,6 +1594,33 @@ Panel {
                 fontSize: Style.font.body
                 onClicked: root.checkAccessAgain()
               }
+            }
+          }
+
+          // The old rule is gone; the access it gave lasts until each
+          // device is plugged in again.
+          Column {
+            width: parent.width
+            visible: root.legacyNote
+            spacing: Style.space(6)
+
+            Text {
+              width: parent.width
+              wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: strings.t("legacy.gone").arg(root.lingering.length)
+              color: root.textColor
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+            }
+            Button {
+              text: strings.t("action.done")
+              bordered: true
+              foreground: root.textColor
+              accent: Commons.Color.accent
+              fontFamily: root.fontFamily
+              fontSize: Style.font.body
+              onClicked: root.lingeringDismissed = true
             }
           }
 

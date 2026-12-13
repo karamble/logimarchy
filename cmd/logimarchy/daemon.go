@@ -25,6 +25,7 @@ import (
 	"github.com/karamble/logimarchy/probe"
 	"github.com/karamble/logimarchy/proto"
 	"github.com/karamble/logimarchy/store"
+	"github.com/karamble/logimarchy/udev"
 	"github.com/karamble/logimarchy/xkb"
 )
 
@@ -113,19 +114,19 @@ func runDaemon(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	defer cfg.Close()
 	d := daemon.New(daemon.Options{
-		Version: version,
-		Scan:    scanNodes,
-		Open:    openNode,
-		OpenBus: openBus,
-		Attach:  attachSlot,
-		Grant:   probe.GrantFor,
-		Legacy:  probe.LegacyRule,
-		CanOpen: func(n hidraw.Node) error { return hidraw.CanOpen(n.Path) },
-		Log:     log,
-		Store:   cfg,
-		Macros:  macro.Real(desktopLayout),
-		Focus:   func(ctx context.Context) <-chan apps.Window { return hypr.WatchFocus(ctx, log) },
-		Windows: hypr.Windows,
+		Version:     version,
+		Scan:        scanNodes,
+		Open:        openNode,
+		OpenBus:     openBus,
+		Attach:      attachSlot,
+		Grant:       probe.GrantFor,
+		LegacyState: func() (*udev.Legacy, []string) { return probe.LegacyState(cfg) },
+		CanOpen:     func(n hidraw.Node) error { return hidraw.CanOpen(n.Path) },
+		Log:         log,
+		Store:       cfg,
+		Macros:      macro.Real(desktopLayout),
+		Focus:       func(ctx context.Context) <-chan apps.Window { return hypr.WatchFocus(ctx, log) },
+		Windows:     hypr.Windows,
 	})
 	runDone := make(chan struct{})
 	go func() {

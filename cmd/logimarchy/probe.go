@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/karamble/logimarchy/backup"
@@ -28,7 +29,11 @@ func runAccess(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	r, err := probe.ScanAccess()
+	mem := openMemory()
+	if mem != nil {
+		defer mem.Close()
+	}
+	r, err := probe.ScanAccess(mem)
 	if err != nil {
 		fmt.Fprintf(stderr, "logimarchy: %v\n", err)
 		return 1
@@ -41,6 +46,12 @@ func runAccess(args []string, stdout, stderr io.Writer) int {
 	if r.Legacy != nil {
 		fmt.Fprintln(stdout, r.Legacy.Command)
 	}
+	// Once it is gone, what it opened stays open until the devices are
+	// plugged in again; no command does that, so it is said, not printed.
+	if len(r.Lingering) > 0 {
+		fmt.Fprintf(stderr, "logimarchy: the old rule is gone, but %s keep the access it gave until their devices are plugged in again or the machine restarts\n",
+			strings.Join(r.Lingering, ", "))
+	}
 	for _, n := range r.Nodes {
 		switch {
 		case n.Add != nil:
@@ -50,6 +61,20 @@ func runAccess(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return 0
+}
+
+// openMemory opens the config directory, where seeing the old rule is
+// remembered, or says nil when it cannot.
+func openMemory() *store.Dir {
+	path, err := store.DefaultDir()
+	if err != nil {
+		return nil
+	}
+	d, err := store.Open(path)
+	if err != nil {
+		return nil
+	}
+	return d
 }
 
 // openAll opens every Logitech HID++ interface the user may open, under the

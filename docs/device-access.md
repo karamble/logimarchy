@@ -34,43 +34,58 @@ interface: every device, added or not, and every interface of each, a
 keyboard's boot interface included. While it is there, the panel shows a card
 about it at the top and the bar is marked; `logimarchy access` reports it
 under `legacy`, and `ls /etc/udev/rules.d/70-logimarchy.rules` finds it too.
+Logimarchy also looks for it in `/usr/lib/udev/rules.d`.
 
 The card shows the command that takes it out; `logimarchy access --commands`
-prints it first. On this machine it reads, on one line:
+prints it first:
 
 ```
-sudo rm /etc/udev/rules.d/70-logimarchy.rules && sudo udevadm control --reload-rules && sudo setfacl -b /dev/hidraw3 /dev/hidraw4 /dev/hidraw5 /dev/hidraw6 && sudo udevadm trigger --action=add /sys/class/hidraw/hidraw3 /sys/class/hidraw/hidraw4 /sys/class/hidraw/hidraw5 /sys/class/hidraw/hidraw6
+sudo rm /etc/udev/rules.d/70-logimarchy.rules && sudo udevadm control --reload-rules
 ```
 
-1. `rm` takes the old rule out, and `udevadm control --reload-rules` has udev
-   read its rules again.
-2. The access the old rule gave stays on a node until its device goes away,
-   so `setfacl -b` clears it, on every Logitech node: the ones Logimarchy uses
-   and the rest.
-3. `udevadm trigger --action=add` has udev apply the rules that remain to
-   those nodes, which opens the devices you added again, and only them.
+It removes the old rule and has udev read its rules again. The access the old
+rule gave stays on each device until the device connects again, and logging
+out does not end it, so then:
 
-Unplugging each Logitech device and plugging it back in, or restarting the
-machine, does what steps 2 and 3 do. Logimarchy lets go of a device whose
-access was taken back, so a device you have not added shows as not added
-right away; add the ones you use as described above.
+1. Unplug each Logitech device and plug it back in, turn Bluetooth ones off
+   and on, or restart the machine. If a device hangs off a hub that also
+   carries your network, replug the device at the hub, not the hub.
+2. udev then applies only the rules that remain: the devices you added open
+   again, and the others show as not added. Add the ones you use as described
+   above.
+
+Until then, the panel says how many Logitech interfaces still have the old
+rule's access, and `logimarchy access` lists them under `lingering`. It
+counts every Logitech interface you can open that no rule of Logimarchy's
+explains, and only during the boot in which it saw the old rule, so a rule of
+another program, such as Solaar's, does not set it off on its own. If such a
+rule is why they are open, the count stays after replugging, and you can
+dismiss it.
+
+Logimarchy does not clear the access itself, with `setfacl` or otherwise:
+that would also remove access that other tools, or you, set up on the same
+devices, which no rule would put back.
 
 ## What the command does
 
 For the G502 SE HERO on this machine it reads, on one line:
 
 ```
-printf '%s\n' '# Logimarchy: 046d:c08b, its HID++ interface 01 only.' 'SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="046d", ENV{ID_MODEL_ID}=="c08b", ENV{ID_USB_INTERFACE_NUM}=="01", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-logimarchy-046d-c08b.rules >/dev/null && sudo udevadm control --reload-rules && sudo udevadm trigger --action=add /sys/class/hidraw/hidraw6
+printf '%s\n' '# Logimarchy: 046d:c08b, its HID++ interface 01 only.' 'SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="046d", ENV{ID_MODEL_ID}=="c08b", ENV{ID_USB_INTERFACE_NUM}=="01", DEVPATH!="*/????:046D:????.????/????:046D:????.????/hidraw/*", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-logimarchy-046d-c08b.rules >/dev/null && sudo udevadm control --reload-rules && sudo udevadm trigger --action=add --subsystem-match=hidraw '--property-match=DEVPATH=*/0003:046D:C08B.*'
 ```
 
 1. `printf ... | sudo tee` writes the rule file for this model,
    `/etc/udev/rules.d/70-logimarchy-<vendor>-<product>.rules`: a comment and
    one rule. Running it again writes the same file again.
 2. `udevadm control --reload-rules` has udev read its rules again.
-3. `udevadm trigger --action=add` applies them to this device's node and no
-   other. It does not reset, unbind or re-enumerate anything, so a USB hub,
-   and an Ethernet adapter on it, stay as they are. Access lists are only
-   applied on an add event, which is why the action is `add`.
+3. `udevadm trigger --action=add` has udev apply them to this model's hidraw
+   nodes, picked by the bus, vendor and product in their device path, not by
+   node number, which can change between copying the command and running it.
+   The add event is the one plugging the device in sends, so udev does what
+   it does then: it applies the rules as they stand, which opens only the
+   HID++ interface, and applies again the access that other rules give these
+   nodes. It does not reset, unbind or re-enumerate anything, so a USB hub,
+   and an Ethernet adapter on it, stay as they are.
 
 The rule matches one model by its vendor and product id, and one USB
 interface of it: the one whose report descriptor declares HID++. A device has
@@ -98,8 +113,8 @@ rules:
 
 | Device | File | Rule |
 |---|---|---|
-| G502 SE HERO | `70-logimarchy-046d-c08b.rules` | `SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="046d", ENV{ID_MODEL_ID}=="c08b", ENV{ID_USB_INTERFACE_NUM}=="01", TAG+="uaccess"` |
-| G Pro keyboard | `70-logimarchy-046d-c339.rules` | `SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="046d", ENV{ID_MODEL_ID}=="c339", ENV{ID_USB_INTERFACE_NUM}=="01", TAG+="uaccess"` |
+| G502 SE HERO | `70-logimarchy-046d-c08b.rules` | `SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="046d", ENV{ID_MODEL_ID}=="c08b", ENV{ID_USB_INTERFACE_NUM}=="01", DEVPATH!="*/????:046D:????.????/????:046D:????.????/hidraw/*", TAG+="uaccess"` |
+| G Pro keyboard | `70-logimarchy-046d-c339.rules` | `SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="046d", ENV{ID_MODEL_ID}=="c339", ENV{ID_USB_INTERFACE_NUM}=="01", DEVPATH!="*/????:046D:????.????/????:046D:????.????/hidraw/*", TAG+="uaccess"` |
 
 Both were checked with `udevadm test` against the real devices: each rule
 reaches the HID++ interface, and the boot interface of the same device stays
@@ -111,15 +126,20 @@ what is not.
 
 A device behind a LIGHTSPEED, Unifying or Bolt receiver is reached through
 the receiver, so the receiver is what you add. The kernel also makes a node
-for each device paired with it, which carries that device's input; the
-receiver's rule leaves those out with one more condition:
+for each device paired with it, which carries that device's input, and which
+would match its receiver's rule. Every USB rule leaves those out with the
+`DEVPATH!=` condition above: a paired device's node sits under its
+receiver's HID device, two HID devices before its hidraw directory, where
+any other node has its USB interface. So it holds for any receiver, also one
+Logimarchy does not know by its product id, and it never matches a wired
+device. A LIGHTSPEED receiver's rule:
 
 ```
 SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="046d", ENV{ID_MODEL_ID}=="c539", ENV{ID_USB_INTERFACE_NUM}=="02", DEVPATH!="*/????:046D:????.????/????:046D:????.????/hidraw/*", TAG+="uaccess"
 ```
 
-No receiver was at hand, so this rule is built the same way but untested on
-hardware.
+No receiver was at hand: the condition was checked against udev's matching
+in the unit tests, and on the wired devices above, which it leaves open.
 
 A device on Bluetooth has a single interface, which its rule names by vendor
 and product, in `70-logimarchy-bt-<vendor>-<product>.rules`:
@@ -128,11 +148,13 @@ and product, in `70-logimarchy-bt-<vendor>-<product>.rules`:
 SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B023.*", TAG+="uaccess"
 ```
 
+Its command applies the rule the same way, picking the node by its device
+path, `*/0005:046D:B023.*`.
+
 ## When a device stays dimmed
 
 If the file is in place but the device is still not open, its page says so.
-Running the command again applies the rule; so does unplugging the device and
-plugging it back in. If it hangs off a hub that also carries your network,
+Running the command again applies the rule; so does reconnecting the device. If it hangs off a hub that also carries your network,
 replug the device at the hub, not the hub.
 
 ## Removing access
@@ -152,20 +174,12 @@ sudo rm /etc/udev/rules.d/70-logimarchy*.rules
 sudo udevadm control --reload-rules
 ```
 
-`logimarchy access` lists the files under `rules`, the old one included. Removing a file stops new
-access at once; a device plugged in now keeps it until it is unplugged or the
-machine restarts. To take it back right away, clear the access list of the
-device's node, which `logimarchy access` names:
-
-```
-sudo setfacl -b /dev/hidraw6
-```
-
-or of every Logitech node at once:
-
-```
-for n in $(grep -l '^HID_ID=.*:0000046D:' /sys/class/hidraw/hidraw*/device/uevent | cut -d/ -f5); do sudo setfacl -b /dev/$n; done
-```
+`logimarchy access` lists the files under `rules`, the old one included.
+Removing a file stops new access at once. A device plugged in now keeps the
+access it has until it connects again, so unplug it and plug it back in,
+turn a Bluetooth one off and on, or restart the machine; then udev applies
+only the rules that remain. Nothing is cleared by hand, so access that other
+rules give comes back with the device.
 
 Removing the plugin does not remove the rules, because the plugin never
 installed them. A rule on its own does nothing without a program that uses

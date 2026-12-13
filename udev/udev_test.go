@@ -1,6 +1,7 @@
 package udev
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,10 @@ func node(name string, bus, product uint16, iface int) hidraw.Node {
 	return hidraw.Node{Name: name, Path: "/dev/" + name, Bus: bus, Vendor: hidraw.VendorLogitech, Product: product, Interface: iface}
 }
 
+// pairedOut ends every USB rule: it leaves out the nodes made for devices
+// paired with a receiver.
+const pairedOut = `, DEVPATH!="*/????:046D:????.????/????:046D:????.????/hidraw/*", TAG+="uaccess"`
+
 // The two devices Logimarchy was made on: each rule names the interface
 // that carries HID++, interface 1 on both, and nothing else.
 func TestRulesForWiredDevices(t *testing.T) {
@@ -25,10 +30,10 @@ func TestRulesForWiredDevices(t *testing.T) {
 	}{
 		{node("hidraw6", hidraw.BusUSB, 0xc08b, 1), "70-logimarchy-046d-c08b.rules",
 			"# Logimarchy: 046d:c08b, its HID++ interface 01 only.\n" +
-				`SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="046d", ENV{ID_MODEL_ID}=="c08b", ENV{ID_USB_INTERFACE_NUM}=="01", TAG+="uaccess"` + "\n"},
+				`SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="046d", ENV{ID_MODEL_ID}=="c08b", ENV{ID_USB_INTERFACE_NUM}=="01"` + pairedOut + "\n"},
 		{node("hidraw4", hidraw.BusUSB, 0xc339, 1), "70-logimarchy-046d-c339.rules",
 			"# Logimarchy: 046d:c339, its HID++ interface 01 only.\n" +
-				`SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="046d", ENV{ID_MODEL_ID}=="c339", ENV{ID_USB_INTERFACE_NUM}=="01", TAG+="uaccess"` + "\n"},
+				`SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="046d", ENV{ID_MODEL_ID}=="c339", ENV{ID_USB_INTERFACE_NUM}=="01"` + pairedOut + "\n"},
 	} {
 		g, err := For(tc.n, dir)
 		if err != nil {
@@ -43,8 +48,12 @@ func TestRulesForWiredDevices(t *testing.T) {
 		if g.Added {
 			t.Error("added before the file exists")
 		}
-		if !strings.HasSuffix(g.Command, "udevadm trigger --action=add /sys/class/hidraw/"+tc.n.Name) {
-			t.Errorf("the command does not apply the rule to %s alone: %s", tc.n.Name, g.Command)
+		// Applied to the model's nodes by the vendor and product in their
+		// device path, never by a node number, which can change between
+		// showing the command and running it.
+		if !strings.HasSuffix(g.Command, fmt.Sprintf("udevadm trigger --action=add --subsystem-match=hidraw '--property-match=DEVPATH=*/0003:046D:%04X.*'", tc.n.Product)) ||
+			strings.Contains(g.Command, tc.n.Name) || strings.Contains(g.Command, "setfacl") {
+			t.Errorf("the command does not apply the rule to the model alone: %s", g.Command)
 		}
 	}
 }
@@ -57,6 +66,9 @@ func TestRuleForBluetooth(t *testing.T) {
 	want := "# Logimarchy: 046d:b023 over Bluetooth.\n" + `SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B023.*", TAG+="uaccess"` + "\n"
 	if g.Rule != want || filepath.Base(g.File) != "70-logimarchy-bt-046d-b023.rules" {
 		t.Errorf("got %s %q", g.File, g.Rule)
+	}
+	if !strings.HasSuffix(g.Command, "'--property-match=DEVPATH=*/0005:046D:B023.*'") {
+		t.Errorf("command %s", g.Command)
 	}
 }
 
@@ -110,6 +122,28 @@ func TestReceiverRuleLeavesOutPairedDevices(t *testing.T) {
 	}
 	if !fnmatch("*/hidraw/*", own) || fnmatch("a?c", "abbc") {
 		t.Error("fnmatch itself is wrong")
+	}
+
+	// A receiver missing from the list of known ones, which the scan
+	// takes for a plain device, gets the same exclusion.
+	unknown, err := For(node("hidraw8", hidraw.BusUSB, 0xc545, 2), t.TempDir())
+	if err != nil || !strings.Contains(unknown.Rule, `DEVPATH!="`+pattern+`"`) {
+		t.Errorf("an unlisted receiver's rule keeps its paired devices: %s %v", unknown.Rule, err)
+	}
+
+	// The trigger picks the model's nodes, the paired devices' under the
+	// receiver too (their rule leaves them closed), and nothing else.
+	_, glob, _ := strings.Cut(g.Command, "'--property-match=DEVPATH=")
+	glob = strings.TrimSuffix(glob, "'")
+	for path, want := range map[string]bool{
+		own:    true,
+		paired: true,
+		"/devices/pci0000:00/0000:00:14.0/usb3/3-4/3-4.1/3-4.1.1/3-4.1.1:1.1/0003:046D:C339.000F/hidraw/hidraw4": false,
+		"/devices/pci0000:00/0000:00:14.0/usb3/3-5/3-5:1.0/0003:1038:C539.0001/hidraw/hidraw2":                   false,
+	} {
+		if fnmatch(glob, path) != want {
+			t.Errorf("trigger glob %q on %s: want %v", glob, path, want)
+		}
 	}
 }
 
@@ -182,17 +216,19 @@ func TestCommandWritesTheRule(t *testing.T) {
 			t.Errorf("wrote %q, want %q (%v)", got, g.Rule, err)
 		}
 		calls, _ := os.ReadFile(log)
-		if want := "control --reload-rules\ntrigger --action=add /sys/class/hidraw/" + n.Name + "\n"; string(calls) != want {
+		want := fmt.Sprintf("control --reload-rules\ntrigger --action=add --subsystem-match=hidraw --property-match=DEVPATH=*/%04X:046D:%04X.*\n", n.Bus, n.Product)
+		if string(calls) != want {
 			t.Errorf("udevadm was asked %q, want %q", calls, want)
 		}
 	}
 }
 
-// The old rule is found, listed with the rest, and its command takes it out
-// and refreshes every Logitech node it opened, by number alone.
+// The old rule is found and listed with the rest, and its command takes it
+// out and has udev read its rules again, nothing more: it names no node and
+// clears no access list, which would remove access other tools set up.
 func TestLegacyRule(t *testing.T) {
 	dir := t.TempDir()
-	if FindLegacy(dir, []string{"hidraw3"}) != nil {
+	if FindLegacy(dir) != nil {
 		t.Fatal("found an old rule that is not there")
 	}
 	old := filepath.Join(dir, LegacyFile)
@@ -202,23 +238,17 @@ func TestLegacyRule(t *testing.T) {
 	if got := Files(dir); len(got) != 2 || got[0] != g.File || got[1] != old {
 		t.Errorf("files = %v, want the device's rule and the old one", got)
 	}
-	l := FindLegacy(dir, []string{"hidraw3", "hidraw6", "hidraw6;reboot", "../x"})
+	l := FindLegacy(t.TempDir(), dir)
 	if l == nil || l.File != old {
-		t.Fatalf("legacy = %+v", l)
+		t.Fatalf("legacy = %+v, want it found in the second place", l)
 	}
-	want := "sudo rm " + old + " && sudo udevadm control --reload-rules" +
-		" && sudo setfacl -b /dev/hidraw3 /dev/hidraw6" +
-		" && sudo udevadm trigger --action=add /sys/class/hidraw/hidraw3 /sys/class/hidraw/hidraw6"
-	if l.Command != want {
+	if want := "sudo rm " + old + " && sudo udevadm control --reload-rules"; l.Command != want {
 		t.Errorf("command =\n%s\nwant\n%s", l.Command, want)
-	}
-	if l := FindLegacy(dir, nil); l == nil || strings.Contains(l.Command, "setfacl") {
-		t.Errorf("with no nodes: %+v", l)
 	}
 }
 
-// Run by a shell, the old rule's command removes the file and asks udev and
-// setfacl for exactly what it says; sudo, setfacl and udevadm are stand-ins.
+// Run by a shell, the old rule's command removes the file and has udev read
+// its rules again; sudo and udevadm are stand-ins.
 func TestLegacyCommandRuns(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
@@ -227,12 +257,10 @@ func TestLegacyCommandRuns(t *testing.T) {
 	bin := t.TempDir()
 	log := filepath.Join(bin, "calls.log")
 	os.WriteFile(filepath.Join(bin, "sudo"), []byte("#!/bin/sh\nexec \"$@\"\n"), 0o755)
-	for _, tool := range []string{"udevadm", "setfacl"} {
-		os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\necho "+tool+" \"$@\" >> "+log+"\n"), 0o755)
-	}
+	os.WriteFile(filepath.Join(bin, "udevadm"), []byte("#!/bin/sh\necho udevadm \"$@\" >> "+log+"\n"), 0o755)
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, LegacyFile), nil, 0o644)
-	l := FindLegacy(dir, []string{"hidraw4"})
+	l := FindLegacy(dir)
 	cmd := exec.Command(bash, "-c", l.Command)
 	cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin"}
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -241,9 +269,33 @@ func TestLegacyCommandRuns(t *testing.T) {
 	if _, err := os.Stat(l.File); err == nil {
 		t.Error("the old rule is still there")
 	}
-	calls, _ := os.ReadFile(log)
-	want := "udevadm control --reload-rules\nsetfacl -b /dev/hidraw4\nudevadm trigger --action=add /sys/class/hidraw/hidraw4\n"
-	if string(calls) != want {
-		t.Errorf("calls %q, want %q", calls, want)
+	if calls, _ := os.ReadFile(log); string(calls) != "udevadm control --reload-rules\n" {
+		t.Errorf("calls %q", calls)
+	}
+}
+
+// The guide shows the commands for the G502 and the old rule as Logimarchy
+// builds them, word for word, so the two cannot drift apart.
+func TestGuideShowsTheCommandsAsBuilt(t *testing.T) {
+	guide, err := os.ReadFile(filepath.Join("..", "docs", "device-access.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := For(node("hidraw6", hidraw.BusUSB, 0xc08b, 1), Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := "sudo rm " + filepath.Join(Dir, LegacyFile) + " && sudo udevadm control --reload-rules"
+	for _, want := range []string{g.Command, legacy} {
+		if !strings.Contains(string(guide), "\n"+want+"\n") {
+			t.Errorf("docs/device-access.md does not show, on a line of its own:\n%s", want)
+		}
+	}
+	kbd, _ := For(node("hidraw4", hidraw.BusUSB, 0xc339, 1), Dir)
+	for _, g := range []Grant{g, kbd} {
+		rule := strings.Split(strings.TrimSpace(g.Rule), "\n")[1]
+		if !strings.Contains(string(guide), "`"+rule+"`") {
+			t.Errorf("the table does not show the rule %s", rule)
+		}
 	}
 }

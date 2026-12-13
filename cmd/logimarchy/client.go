@@ -110,7 +110,11 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	// Direct: the same probe the daemon runs, once.
-	access, err := probe.ScanAccess()
+	mem := openMemory()
+	if mem != nil {
+		defer mem.Close()
+	}
+	access, err := probe.ScanAccess(mem)
 	if err != nil {
 		fmt.Fprintf(stderr, "logimarchy: %v\n", err)
 		return 1

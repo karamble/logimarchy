@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -52,10 +53,11 @@ type Options struct {
 	// for it and the command that installs it, or why there is none.
 	// Optional.
 	Grant func(hidraw.Node) (*udev.Grant, string)
-	// Legacy reports the old rule an earlier guide had users install,
-	// which opens every Logitech interface, or nil when it is gone.
-	// Optional.
-	Legacy func() *udev.Legacy
+	// LegacyState reports the old rule an earlier guide had users
+	// install, which opens every Logitech interface, or nil when it is
+	// gone; and then the nodes that keep the access it gave until their
+	// device is plugged in again. Optional.
+	LegacyState func() (*udev.Legacy, []string)
 	// CanOpen says whether the user may still open a node, without
 	// opening it. A device held open whose access was taken back is let
 	// go of, so it shows as not added rather than working on a handle
@@ -106,6 +108,9 @@ type Status struct {
 	// LegacyRule is the old rule that opens every Logitech interface,
 	// while it is still installed, with the command that takes it out.
 	LegacyRule *udev.Legacy `json:"legacyRule,omitempty"`
+	// Lingering are the nodes that, once the old rule is gone, keep the
+	// access it gave until their device is plugged in again.
+	Lingering []string `json:"lingering,omitempty"`
 	// Receivers are the receivers and their slots; the devices
 	// online in them are among Devices.
 	Receivers []ReceiverView `json:"receivers,omitempty"`
@@ -124,8 +129,10 @@ type Daemon struct {
 	mu     sync.Mutex
 	actors map[string]*actor // by node path, or node path and slot behind a receiver
 	denied map[string]Device // nodes the user may not open, by path
-	// legacy is the old rule as the last rescan found it.
-	legacy *udev.Legacy
+	// legacy is the old rule as the last rescan found it, and lingering
+	// the nodes that keep its access once it is gone.
+	legacy    *udev.Legacy
+	lingering []string
 	// receivers are the open receivers, by node path.
 	receivers map[string]*receiverState
 	sessions  map[*proto.Session]*outbox
@@ -260,14 +267,15 @@ func (d *Daemon) rescan(ctx context.Context) {
 	}
 
 	var legacy *udev.Legacy
-	if d.opts.Legacy != nil {
-		legacy = d.opts.Legacy()
+	var lingering []string
+	if d.opts.LegacyState != nil {
+		legacy, lingering = d.opts.LegacyState()
 	}
 
 	changed := false
 	d.mu.Lock()
-	if (d.legacy == nil) != (legacy == nil) || (legacy != nil && d.legacy.Command != legacy.Command) {
-		d.legacy = legacy
+	if (d.legacy == nil) != (legacy == nil) || (legacy != nil && d.legacy.Command != legacy.Command) || !slices.Equal(d.lingering, lingering) {
+		d.legacy, d.lingering = legacy, lingering
 		changed = true
 	}
 	var goneReceivers []string
@@ -462,6 +470,7 @@ func (d *Daemon) Status() Status {
 	s.Receivers = d.receiverViews()
 	sort.Slice(s.Devices, func(i, j int) bool { return s.Devices[i].Node.Path < s.Devices[j].Node.Path })
 	s.LegacyRule = d.legacy
+	s.Lingering = d.lingering
 	return s
 }
 

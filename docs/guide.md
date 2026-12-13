@@ -81,8 +81,10 @@ how to take the access back; `logimarchy access` says which interfaces can be
 opened, and `logimarchy access --commands` prints the command for each device
 not added yet. If an earlier version's rule, which opened every Logitech
 device, is still installed, the panel says so at the top and shows the command
-that takes it out; [device-access.md](device-access.md#coming-from-an-earlier-version)
-explains it.
+that takes it out; the devices then need plugging in again, or a restart, to
+lose the access it gave, and the panel says so until they have.
+[device-access.md](device-access.md#coming-from-an-earlier-version) explains
+it.
 
 Macros also need your user in the `input` group, for the mouse's keys and the
 virtual keyboard they are typed on. The panel says when that is missing.

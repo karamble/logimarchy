@@ -8,7 +8,9 @@
 // show the line, and the user reads it and runs it. Every value in a rule and
 // a command is formatted from a number parsed out of sysfs, never copied
 // from a string a device reports, so a device cannot put text of its own
-// into either.
+// into either. No command names a node by its number, which can change
+// between showing a command and running it, and none changes an access list
+// itself: udev applies the rules, as when a device is plugged in.
 package udev
 
 import (
@@ -36,15 +38,20 @@ const prefix = "70-logimarchy-"
 // the seat, so while it is in place a device not added is open anyway.
 const LegacyFile = "70-logimarchy.rules"
 
+// LegacyDirs are where the old rule may be: where the guide put it, and
+// where a package would have.
+var LegacyDirs = []string{Dir, "/usr/lib/udev/rules.d"}
+
 // Grant is what adding one device takes: one rule file, and the command
-// that writes it and applies it to the device's node.
+// that writes it and applies it.
 type Grant struct {
 	// File is the rule file's path.
 	File string `json:"file"`
 	// Rule is the file's content.
 	Rule string `json:"rule"`
-	// Command writes the file, has udev read it again and applies it to
-	// the node. It is one line, to be pasted into a terminal.
+	// Command writes the file, has udev read its rules again and apply
+	// them to the model's hidraw nodes. It is one line, to be pasted into
+	// a terminal.
 	Command string `json:"command"`
 	// Added is true when the file is in place already, so the device was
 	// added but the rule has not reached its node yet.
@@ -56,16 +63,24 @@ type Grant struct {
 //
 // A USB device's rule names its vendor, its product and the interface that
 // carries HID++, so the device's other interfaces, such as a keyboard's boot
-// interface, stay closed. A receiver's rule also leaves out the nodes the
-// kernel makes for the devices paired with it, which carry their input. A
-// Bluetooth device has a single interface, which its rule names by vendor
-// and product.
+// interface, stay closed. Every USB rule also leaves out the nodes the
+// kernel's receiver driver makes for the devices paired with a receiver,
+// which carry their input and would otherwise match their receiver's rule.
+// That condition cannot match a node whose parent is a USB interface, so it
+// costs a wired device nothing, and it holds for a receiver this program
+// does not know by its product id. A Bluetooth device has a single
+// interface, which its rule names by vendor and product.
+//
+// The command applies the rule with an add event for every hidraw node of
+// the model, picked by the bus, vendor and product in its device path
+// rather than by node number. The event has udev apply the rules as they
+// stand, as plugging the device in does, so of the model's interfaces only
+// the HID++ one opens.
 func For(n hidraw.Node, dir string) (Grant, error) {
 	if n.Vendor != hidraw.VendorLogitech {
 		return Grant{}, fmt.Errorf("%s is not a Logitech device", n.ID())
 	}
-	num, err := nodeNumber(n.Name)
-	if err != nil {
+	if _, err := nodeNumber(n.Name); err != nil {
 		return Grant{}, err
 	}
 	var g Grant
@@ -81,13 +96,13 @@ func For(n hidraw.Node, dir string) (Grant, error) {
 		if n.Receiver {
 			lines = append(lines, fmt.Sprintf("# Logimarchy: receiver %04x:%04x, its HID++ interface %02x only, not the devices paired with it.",
 				n.Vendor, n.Product, n.Interface))
-			// A paired device's node sits under the receiver's HID device,
-			// so two HID devices come before its hidraw directory; the
-			// receiver's own node has its USB interface there instead.
-			match += fmt.Sprintf(`, DEVPATH!="*/????:%04X:????.????/????:%04X:????.????/hidraw/*"`, n.Vendor, n.Vendor)
 		} else {
 			lines = append(lines, fmt.Sprintf("# Logimarchy: %04x:%04x, its HID++ interface %02x only.", n.Vendor, n.Product, n.Interface))
 		}
+		// A paired device's node sits under the receiver's HID device, so
+		// two HID devices come before its hidraw directory; any other
+		// node has its USB interface there instead.
+		match += fmt.Sprintf(`, DEVPATH!="*/????:%04X:????.????/????:%04X:????.????/hidraw/*"`, n.Vendor, n.Vendor)
 		lines = append(lines, match+`, TAG+="uaccess"`)
 	case hidraw.BusBluetooth:
 		g.File = filepath.Join(dir, fmt.Sprintf("%sbt-%04x-%04x.rules", prefix, n.Vendor, n.Product))
@@ -102,8 +117,11 @@ func For(n hidraw.Node, dir string) (Grant, error) {
 	for i, l := range lines {
 		quoted[i] = "'" + l + "'"
 	}
-	g.Command = fmt.Sprintf("printf '%%s\\n' %s | sudo tee %s >/dev/null && sudo udevadm control --reload-rules && sudo udevadm trigger --action=add /sys/class/hidraw/hidraw%d",
-		strings.Join(quoted, " "), g.File, num)
+	// The device path names the bus, vendor and product of the node's HID
+	// device, in capitals; quoted, so the shell does not expand the glob.
+	g.Command = fmt.Sprintf("printf '%%s\\n' %s | sudo tee %s >/dev/null && sudo udevadm control --reload-rules"+
+		" && sudo udevadm trigger --action=add --subsystem-match=hidraw '--property-match=DEVPATH=*/%04X:%04X:%04X.*'",
+		strings.Join(quoted, " "), g.File, n.Bus, n.Vendor, n.Product)
 	if _, err := os.Stat(g.File); err == nil {
 		g.Added = true
 	}
@@ -132,37 +150,27 @@ func Files(dir string) []string {
 }
 
 // Legacy is the old rule, still in place, and the command that takes it
-// out and refreshes access on every Logitech node, so that only the devices
-// added one by one stay open.
+// out.
 type Legacy struct {
 	File    string `json:"file"`
 	Command string `json:"command"`
 }
 
-// FindLegacy reports the old rule in dir (normally Dir), or nil when it is
-// not there. nodes are the names of every Logitech hidraw node, HID++ or
-// not, as hidraw.NodesOf lists them: the old rule gave each an access list,
-// which stays on a node until its device goes away, so the command clears
-// them and has udev apply the rules that remain, which open the devices
-// added again. A name that is not a hidraw node is left out.
-func FindLegacy(dir string, nodes []string) *Legacy {
-	file := filepath.Join(dir, LegacyFile)
-	if _, err := os.Stat(file); err != nil {
-		return nil
-	}
-	var devs, syspaths []string
-	for _, name := range nodes {
-		num, err := nodeNumber(name)
-		if err != nil {
-			continue
+// FindLegacy reports the old rule in the first of dirs (normally
+// LegacyDirs) that has it, or nil when none does.
+//
+// The command removes the file and has udev read its rules again, and
+// nothing more. The access the old rule gave stays on each node until its
+// device is plugged in again or the machine restarts; then udev applies only
+// the rules that remain. Clearing a node's access list here instead would
+// also remove access other tools set up on it, which the rules udev applies
+// afterwards would not put back.
+func FindLegacy(dirs ...string) *Legacy {
+	for _, dir := range dirs {
+		file := filepath.Join(dir, LegacyFile)
+		if _, err := os.Stat(file); err == nil {
+			return &Legacy{File: file, Command: fmt.Sprintf("sudo rm %s && sudo udevadm control --reload-rules", file)}
 		}
-		devs = append(devs, fmt.Sprintf("/dev/hidraw%d", num))
-		syspaths = append(syspaths, fmt.Sprintf("/sys/class/hidraw/hidraw%d", num))
 	}
-	cmd := fmt.Sprintf("sudo rm %s && sudo udevadm control --reload-rules", file)
-	if len(devs) > 0 {
-		cmd += fmt.Sprintf(" && sudo setfacl -b %s && sudo udevadm trigger --action=add %s",
-			strings.Join(devs, " "), strings.Join(syspaths, " "))
-	}
-	return &Legacy{File: file, Command: cmd}
+	return nil
 }

@@ -9,13 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
+	"strings"
 
 	"github.com/karamble/logimarchy/hidpp"
 	"github.com/karamble/logimarchy/hidraw"
 	"github.com/karamble/logimarchy/lighting"
 	"github.com/karamble/logimarchy/onboard"
 	"github.com/karamble/logimarchy/perkey"
+	"github.com/karamble/logimarchy/store"
 	"github.com/karamble/logimarchy/udev"
 )
 
@@ -33,23 +34,27 @@ type NodeAccess struct {
 // Access is every Logitech HID++ interface on the machine, and the rule
 // files adding devices put in place. Legacy is the rule an earlier guide had
 // users install, which opens every Logitech interface, while it is still
-// there.
+// there; Lingering, once it is gone, the nodes that keep the access it gave
+// until their device is plugged in again.
 type Access struct {
-	Rules  []string     `json:"rules"`
-	Legacy *udev.Legacy `json:"legacy,omitempty"`
-	Nodes  []NodeAccess `json:"nodes"`
+	Rules     []string     `json:"rules"`
+	Legacy    *udev.Legacy `json:"legacy,omitempty"`
+	Lingering []string     `json:"lingering,omitempty"`
+	Nodes     []NodeAccess `json:"nodes"`
 	// Ready is true when every Logitech HID++ interface can be opened.
 	Ready bool `json:"ready"`
 }
 
 // ScanAccess says, for each Logitech HID++ interface, whether the user may
-// open it, and for each that may not, the rule that would let them.
-func ScanAccess() (Access, error) {
+// open it, and for each that may not, the rule that would let them. mem is
+// where seeing the old rule is remembered; nil remembers nothing.
+func ScanAccess(mem *store.Dir) (Access, error) {
 	nodes, err := hidraw.Scan(hidraw.SysfsClass)
 	if err != nil {
 		return Access{}, err
 	}
-	r := Access{Rules: udev.Files(udev.Dir), Legacy: LegacyRule(), Nodes: []NodeAccess{}, Ready: true}
+	r := Access{Rules: udev.Files(udev.Dir), Nodes: []NodeAccess{}, Ready: true}
+	r.Legacy, r.Lingering = LegacyState(mem)
 	if r.Rules == nil {
 		r.Rules = []string{}
 	}
@@ -69,13 +74,66 @@ func ScanAccess() (Access, error) {
 	return r, nil
 }
 
-// LegacyRule is udev.FindLegacy in udev.Dir, over every Logitech hidraw
-// node on the machine, or nil when the old rule is not there.
-func LegacyRule() *udev.Legacy {
-	if _, err := os.Stat(filepath.Join(udev.Dir, udev.LegacyFile)); err != nil {
-		return nil
+// LegacyRule is udev.FindLegacy in udev.LegacyDirs: the old rule, or nil
+// when it is not there.
+func LegacyRule() *udev.Legacy { return udev.FindLegacy(udev.LegacyDirs...) }
+
+// legacySeenFile records the boot during which the old rule was last seen.
+const legacySeenFile = "legacy-seen"
+
+// BootID names the running boot, or "" when it cannot be read.
+func BootID() string {
+	b, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return ""
 	}
-	return udev.FindLegacy(udev.Dir, hidraw.NodesOf(hidraw.SysfsClass, hidraw.VendorLogitech))
+	return strings.TrimSpace(string(b))
+}
+
+// LegacyState is the old rule while it is there, which is then remembered
+// in mem for this boot; and once it is gone, if it was seen during this
+// boot, the nodes that keep the access it gave. That access lasts until a
+// device is plugged in again or the machine restarts, and logging out does
+// not end it.
+func LegacyState(mem *store.Dir) (*udev.Legacy, []string) {
+	boot := BootID()
+	if l := LegacyRule(); l != nil {
+		if mem != nil && boot != "" {
+			if seen, err := mem.Read(legacySeenFile, 0o600); err != nil || string(seen) != boot {
+				_ = mem.Write(legacySeenFile, []byte(boot), 0o600)
+			}
+		}
+		return l, nil
+	}
+	if mem == nil || boot == "" {
+		return nil, nil
+	}
+	if seen, err := mem.Read(legacySeenFile, 0o600); err != nil || string(seen) != boot {
+		return nil, nil
+	}
+	return nil, Lingering(hidraw.SysfsClass, udev.Dir, func(n hidraw.Node) bool { return hidraw.CanOpen(n.Path) == nil })
+}
+
+// Lingering lists the Logitech hidraw nodes under classDir the user may
+// open, as canOpen says, that no rule Logimarchy asked for in rulesDir
+// explains: every interface but the HID++ one of a device added, the
+// nodes made for devices paired with a receiver, and the HID++ interface
+// of a device not added. After the old rule is gone these hold the access it
+// gave, or access another program's rule gives, such as Solaar's.
+func Lingering(classDir, rulesDir string, canOpen func(hidraw.Node) bool) []string {
+	var out []string
+	for _, n := range hidraw.Every(classDir, hidraw.VendorLogitech) {
+		if !canOpen(n) {
+			continue
+		}
+		if !n.Paired && n.Reports.HIDPP() {
+			if g, err := udev.For(n, rulesDir); err == nil && g.Added {
+				continue
+			}
+		}
+		out = append(out, n.Name)
+	}
+	return out
 }
 
 // GrantFor is udev.For with the rule in udev.Dir, as a pointer for JSON, or

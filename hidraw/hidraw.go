@@ -134,6 +134,10 @@ type Node struct {
 	// Slot is a wireless device's slot on the receiver whose node this is,
 	// 1 to 6, or 0 for a device on a node of its own.
 	Slot byte `json:"slot,omitempty"`
+	// Paired marks a node the kernel's receiver driver made for a device
+	// paired with a receiver, under the receiver's HID device. Such a
+	// device is reached through the receiver, so Scan leaves these out.
+	Paired bool `json:"paired,omitempty"`
 }
 
 // receivers are the receivers this program lists the slots of, by product
@@ -192,7 +196,7 @@ func Scan(classDir string) ([]Node, error) {
 	var nodes []Node
 	for _, e := range entries {
 		n, ok := readNode(classDir, e.Name())
-		if !ok || n.Vendor != VendorLogitech || !n.Reports.HIDPP() {
+		if !ok || n.Paired || n.Vendor != VendorLogitech || !n.Reports.HIDPP() {
 			continue
 		}
 		n.Receiver = IsReceiver(n.Product)
@@ -202,27 +206,26 @@ func Scan(classDir string) ([]Node, error) {
 	return nodes, nil
 }
 
-// NodesOf lists the names of every hidraw node under classDir whose device
-// is the vendor's, sorted by number: every interface, HID++ or not, and the
-// nodes the kernel makes for the devices paired with a receiver.
-func NodesOf(classDir string, vendor uint16) []string {
+// Every lists every hidraw node under classDir whose device is the
+// vendor's, sorted by number: every interface, HID++ or not, and the nodes
+// made for paired devices, marked Paired. It is for telling which of them
+// the user may open, not for talking to them.
+func Every(classDir string, vendor uint16) []Node {
 	entries, err := os.ReadDir(classDir)
 	if err != nil {
 		return nil
 	}
-	var names []string
+	var nodes []Node
 	for _, e := range entries {
-		uevent, err := os.ReadFile(filepath.Join(classDir, e.Name(), "device", "uevent"))
-		if err != nil {
+		n, ok := readNode(classDir, e.Name())
+		if !ok || n.Vendor != vendor {
 			continue
 		}
-		var n Node
-		if parseUevent(string(uevent), &n) && n.Vendor == vendor {
-			names = append(names, e.Name())
-		}
+		n.Receiver = !n.Paired && IsReceiver(n.Product)
+		nodes = append(nodes, n)
 	}
-	sort.Slice(names, func(i, j int) bool { return nodeNumber(names[i]) < nodeNumber(names[j]) })
-	return names
+	sort.Slice(nodes, func(i, j int) bool { return nodeNumber(nodes[i].Name) < nodeNumber(nodes[j].Name) })
+	return nodes
 }
 
 func nodeNumber(name string) int {
@@ -239,13 +242,12 @@ func readNode(classDir, name string) (Node, bool) {
 	if real, err := filepath.EvalSymlinks(dev); err == nil {
 		parent := filepath.Dir(real)
 		// The kernel's receiver driver gives each paired device a HID
-		// device of its own, under the receiver's. Those are reached
-		// through the receiver, so they are left out rather than handled
-		// twice.
+		// device of its own, under the receiver's.
 		if hidDir.MatchString(filepath.Base(parent)) {
-			return Node{}, false
+			n.Paired = true
+		} else {
+			n.Interface = interfaceNumber(parent)
 		}
-		n.Interface = interfaceNumber(parent)
 	}
 	uevent, err := os.ReadFile(filepath.Join(dev, "uevent"))
 	if err != nil {

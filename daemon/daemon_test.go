@@ -25,8 +25,10 @@ type bench struct {
 	denied  map[string]bool
 	// grant, when set, is the daemon's Grant.
 	grant func(hidraw.Node) (*udev.Grant, string)
-	// legacy is the old rule the daemon finds, or nil.
-	legacy *udev.Legacy
+	// legacy is the old rule the daemon finds, or nil, and lingering the
+	// nodes that keep its access once it is gone.
+	legacy    *udev.Legacy
+	lingering []string
 }
 
 // canOpen answers as the access check does: a denied node is an access
@@ -40,10 +42,10 @@ func (b *bench) canOpen(n hidraw.Node) error {
 	return nil
 }
 
-func (b *bench) findLegacy() *udev.Legacy {
+func (b *bench) legacyState() (*udev.Legacy, []string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.legacy
+	return b.legacy, b.lingering
 }
 
 func newBench() *bench {
@@ -90,7 +92,7 @@ func (b *bench) open(n hidraw.Node) (*hidpp.Device, error) {
 
 func start(t *testing.T, b *bench) (*Daemon, context.CancelFunc, chan struct{}) {
 	t.Helper()
-	d := New(Options{Version: "test", Scan: b.scan, Open: b.open, Grant: b.grant, Legacy: b.findLegacy, CanOpen: b.canOpen, PollEvery: time.Hour})
+	d := New(Options{Version: "test", Scan: b.scan, Open: b.open, Grant: b.grant, LegacyState: b.legacyState, CanOpen: b.canOpen, PollEvery: time.Hour})
 	ctx, cancel := context.WithCancel(context.Background())
 	hot := make(chan struct{}, 1)
 	done := make(chan struct{})
@@ -214,11 +216,21 @@ func TestLegacyRuleIsReported(t *testing.T) {
 	if got := d.Status().LegacyRule.Command; got != "take it out" {
 		t.Errorf("command = %q", got)
 	}
+	// Gone, with its access still on a node until the device is plugged
+	// in again: that is a change too, and shows.
 	b.mu.Lock()
-	b.legacy = nil
+	b.legacy, b.lingering = nil, []string{"hidraw3"}
 	b.mu.Unlock()
 	hot <- struct{}{}
-	waitFor(t, "the old rule to go", func() bool { return d.Status().LegacyRule == nil })
+	waitFor(t, "the old rule to go", func() bool {
+		s := d.Status()
+		return s.LegacyRule == nil && len(s.Lingering) == 1 && s.Lingering[0] == "hidraw3"
+	})
+	b.mu.Lock()
+	b.lingering = nil
+	b.mu.Unlock()
+	hot <- struct{}{}
+	waitFor(t, "the access to end", func() bool { return d.Status().Lingering == nil })
 }
 
 // A session gets the status first and again on every change, and its
