@@ -238,9 +238,9 @@ func TestLegacyRule(t *testing.T) {
 	if got := Files(dir); len(got) != 2 || got[0] != g.File || got[1] != old {
 		t.Errorf("files = %v, want the device's rule and the old one", got)
 	}
-	l := FindLegacy(t.TempDir(), dir)
+	l := FindLegacy(dir)
 	if l == nil || l.File != old {
-		t.Fatalf("legacy = %+v, want it found in the second place", l)
+		t.Fatalf("legacy = %+v", l)
 	}
 	if want := "sudo rm " + old + " && sudo udevadm control --reload-rules"; l.Command != want {
 		t.Errorf("command =\n%s\nwant\n%s", l.Command, want)

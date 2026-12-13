@@ -40,10 +40,6 @@ const prefix = "70-logimarchy-"
 // the seat, so while it is in place a device not added is open anyway.
 const LegacyFile = "70-logimarchy.rules"
 
-// LegacyDirs are where the old rule may be: where the guide put it, and
-// where a package would have.
-var LegacyDirs = []string{Dir, "/usr/lib/udev/rules.d"}
-
 // Grant is what adding one device takes: one rule file, and the command
 // that writes it and applies it.
 type Grant struct {
@@ -158,8 +154,8 @@ type Legacy struct {
 	Command string `json:"command"`
 }
 
-// FindLegacy reports the old rule in the first of dirs (normally
-// LegacyDirs) that has it, or nil when none does.
+// FindLegacy reports the old rule in dir (normally Dir), where the first
+// guide had users put it, or nil when it is not there.
 //
 // The command removes the file and has udev read its rules again, and
 // nothing more. The access the old rule gave stays on each node until its
@@ -167,14 +163,12 @@ type Legacy struct {
 // the rules that remain. Clearing a node's access list here instead would
 // also remove access other tools set up on it, which the rules udev applies
 // afterwards would not put back.
-func FindLegacy(dirs ...string) *Legacy {
-	for _, dir := range dirs {
-		file := filepath.Join(dir, LegacyFile)
-		if _, err := os.Stat(file); err == nil {
-			return &Legacy{File: file, Command: fmt.Sprintf("sudo rm %s && sudo udevadm control --reload-rules", file)}
-		}
+func FindLegacy(dir string) *Legacy {
+	file := filepath.Join(dir, LegacyFile)
+	if _, err := os.Stat(file); err != nil {
+		return nil
 	}
-	return nil
+	return &Legacy{File: file, Command: fmt.Sprintf("sudo rm %s && sudo udevadm control --reload-rules", file)}
 }
 
 // Outdated is a device's rule file written by an earlier version, and the

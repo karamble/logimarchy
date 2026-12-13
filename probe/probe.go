@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/karamble/logimarchy/hidpp"
@@ -59,10 +58,6 @@ func ScanAccess(mem *store.Dir) (Access, error) {
 	}
 	r := Access{Rules: udev.Files(udev.Dir), Nodes: []NodeAccess{}, Ready: true}
 	r.Legacy, r.Outdated, r.Lingering = AccessState(mem)
-	// The old rule where a package would have put it is listed too.
-	if r.Legacy != nil && !slices.Contains(r.Rules, r.Legacy.File) {
-		r.Rules = append(r.Rules, r.Legacy.File)
-	}
 	if r.Rules == nil {
 		r.Rules = []string{}
 	}
@@ -82,9 +77,9 @@ func ScanAccess(mem *store.Dir) (Access, error) {
 	return r, nil
 }
 
-// LegacyRule is udev.FindLegacy in udev.LegacyDirs: the old rule, or nil
-// when it is not there.
-func LegacyRule() *udev.Legacy { return udev.FindLegacy(udev.LegacyDirs...) }
+// LegacyRule is udev.FindLegacy in udev.Dir: the old rule, or nil when it
+// is not there.
+func LegacyRule() *udev.Legacy { return udev.FindLegacy(udev.Dir) }
 
 // earlierSeenFile records the boot during which a rule from an earlier
 // version, the old vendor-wide one or a device rule in an earlier form, was

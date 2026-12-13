@@ -34,7 +34,6 @@ interface: every device, added or not, and every interface of each, a
 keyboard's boot interface included. While it is there, the panel shows a card
 about it at the top and the bar is marked; `logimarchy access` reports it
 under `legacy`, and `ls /etc/udev/rules.d/70-logimarchy.rules` finds it too.
-Logimarchy also looks for it in `/usr/lib/udev/rules.d`.
 
 The card shows the command that takes it out; `logimarchy access --commands`
 prints it first:
@@ -191,9 +190,7 @@ sudo rm /etc/udev/rules.d/70-logimarchy*.rules
 sudo udevadm control --reload-rules
 ```
 
-`logimarchy access` lists the files under `rules`, the old one included. If
-the old rule is in `/usr/lib/udev/rules.d` instead, remove it there:
-`sudo rm /usr/lib/udev/rules.d/70-logimarchy.rules`, then reload as above.
+`logimarchy access` lists the files under `rules`, the old one included.
 Removing a file stops new access at once. A device plugged in now keeps the
 access it has until it connects again, so unplug it and plug it back in,
 turn a Bluetooth one off and on, or restart the machine; then udev applies
