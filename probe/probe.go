@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/karamble/logimarchy/hidpp"
@@ -40,7 +41,10 @@ type Access struct {
 	Rules     []string     `json:"rules"`
 	Legacy    *udev.Legacy `json:"legacy,omitempty"`
 	Lingering []string     `json:"lingering,omitempty"`
-	Nodes     []NodeAccess `json:"nodes"`
+	// Outdated are device rules an earlier version wrote, with the
+	// command that rewrites each.
+	Outdated []udev.Outdated `json:"outdated,omitempty"`
+	Nodes    []NodeAccess    `json:"nodes"`
 	// Ready is true when every Logitech HID++ interface can be opened.
 	Ready bool `json:"ready"`
 }
@@ -53,8 +57,12 @@ func ScanAccess(mem *store.Dir) (Access, error) {
 	if err != nil {
 		return Access{}, err
 	}
-	r := Access{Rules: udev.Files(udev.Dir), Nodes: []NodeAccess{}, Ready: true}
+	r := Access{Rules: udev.Files(udev.Dir), Outdated: udev.FindOutdated(udev.Dir), Nodes: []NodeAccess{}, Ready: true}
 	r.Legacy, r.Lingering = LegacyState(mem)
+	// The old rule where a package would have put it is listed too.
+	if r.Legacy != nil && !slices.Contains(r.Rules, r.Legacy.File) {
+		r.Rules = append(r.Rules, r.Legacy.File)
+	}
 	if r.Rules == nil {
 		r.Rules = []string{}
 	}

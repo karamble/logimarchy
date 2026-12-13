@@ -359,3 +359,37 @@ matching rules in the unit tests, as no receiver was at hand.
 Interface 1 carries more than HID++ on both devices: the mouse's key events
 (its event node is the keyboard on interface 01) and, on the keyboard, a
 keyboard report. The access docs say so.
+
+## 2026-12-13: the old rule, taken out without touching other access
+
+Two marketplace reviews of the per-device access asked for the rule of the
+first guide, `70-logimarchy.rules`, to be found after an upgrade, and then
+for its cleanup to leave access other tools set alone. The final cleanup
+only removes the file and reloads udev; replugging ends the access it gave.
+
+Run on the two devices: the old rule was put back exactly as the first guide
+wrote it, and the keyboard's own rule removed, so all four Logitech nodes
+were open and the keyboard counted as never added.
+
+1. The panel showed the old-rule card and marked the bar; the card's command
+   removed the file and reloaded udev.
+2. The panel then said 3 Logitech interfaces still had the old access:
+   both boot interfaces and the keyboard's HID++ interface.
+3. The mouse and the keyboard were unplugged and plugged in again at the
+   devices, not at the hub. The note went, the mouse came back working and
+   the keyboard showed as not added.
+4. The keyboard's add command, which applies its rule with
+   `--property-match=DEVPATH=*/0003:046D:C339.*` rather than a node number,
+   opened it without replugging.
+
+| Node | Interface | After |
+|---|---|---|
+| hidraw3 | keyboard, boot | closed |
+| hidraw4 | keyboard, HID++ | open |
+| hidraw5 | mouse, boot | closed |
+| hidraw6 | mouse, HID++ | open |
+
+The device-path triggers were dry-run first (`udevadm trigger --dry-run`):
+each picks exactly its model's two nodes. The rules with the paired-device
+condition, which every USB rule now carries, were run through `udevadm test`
+on all four nodes, and only the two HID++ interfaces were tagged.

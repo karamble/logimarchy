@@ -29,6 +29,13 @@ type bench struct {
 	// nodes that keep its access once it is gone.
 	legacy    *udev.Legacy
 	lingering []string
+	outdated  []udev.Outdated
+}
+
+func (b *bench) findOutdated() []udev.Outdated {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.outdated
 }
 
 // canOpen answers as the access check does: a denied node is an access
@@ -92,7 +99,7 @@ func (b *bench) open(n hidraw.Node) (*hidpp.Device, error) {
 
 func start(t *testing.T, b *bench) (*Daemon, context.CancelFunc, chan struct{}) {
 	t.Helper()
-	d := New(Options{Version: "test", Scan: b.scan, Open: b.open, Grant: b.grant, LegacyState: b.legacyState, CanOpen: b.canOpen, PollEvery: time.Hour})
+	d := New(Options{Version: "test", Scan: b.scan, Open: b.open, Grant: b.grant, LegacyState: b.legacyState, Outdated: b.findOutdated, CanOpen: b.canOpen, PollEvery: time.Hour})
 	ctx, cancel := context.WithCancel(context.Background())
 	hot := make(chan struct{}, 1)
 	done := make(chan struct{})
@@ -231,6 +238,21 @@ func TestLegacyRuleIsReported(t *testing.T) {
 	b.mu.Unlock()
 	hot <- struct{}{}
 	waitFor(t, "the access to end", func() bool { return d.Status().Lingering == nil })
+
+	// A device rule in an earlier form shows, and goes once rewritten.
+	b.mu.Lock()
+	b.outdated = []udev.Outdated{{File: "/etc/udev/rules.d/70-logimarchy-046d-c545.rules", Command: "rewrite it"}}
+	b.mu.Unlock()
+	hot <- struct{}{}
+	waitFor(t, "the outdated rule", func() bool {
+		s := d.Status()
+		return len(s.OutdatedRules) == 1 && s.OutdatedRules[0].Command == "rewrite it"
+	})
+	b.mu.Lock()
+	b.outdated = nil
+	b.mu.Unlock()
+	hot <- struct{}{}
+	waitFor(t, "the rewrite", func() bool { return d.Status().OutdatedRules == nil })
 }
 
 // A session gets the status first and again on every change, and its

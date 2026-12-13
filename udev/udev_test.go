@@ -298,4 +298,44 @@ func TestGuideShowsTheCommandsAsBuilt(t *testing.T) {
 			t.Errorf("the table does not show the rule %s", rule)
 		}
 	}
+	recv := node("hidraw8", hidraw.BusUSB, 0xc539, 2)
+	recv.Receiver = true
+	r, _ := For(recv, Dir)
+	b, _ := For(node("hidraw9", hidraw.BusBluetooth, 0xb023, -1), Dir)
+	for _, g := range []Grant{r, b} {
+		rule := strings.Split(strings.TrimSpace(g.Rule), "\n")[1]
+		if !strings.Contains(string(guide), "\n"+rule+"\n") {
+			t.Errorf("the guide does not show the example rule %s", rule)
+		}
+	}
+}
+
+// A device rule in the form 1.0.0 and 1.0.1 wrote, without the paired-device
+// condition, is found and rewritten from its own numbers; one in the current
+// form, one edited by hand, a Bluetooth one and the old vendor-wide rule are
+// not taken for it.
+func TestOutdatedRules(t *testing.T) {
+	dir := t.TempDir()
+	earlier := func(pid, iface string) string {
+		return "# Logimarchy: 046d:" + pid + ", its HID++ interface " + iface + " only.\n" +
+			`SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="046d", ENV{ID_MODEL_ID}=="` + pid + `", ENV{ID_USB_INTERFACE_NUM}=="` + iface + `", TAG+="uaccess"` + "\n"
+	}
+	os.WriteFile(filepath.Join(dir, "70-logimarchy-046d-c545.rules"), []byte(earlier("c545", "02")), 0o644)
+	os.WriteFile(filepath.Join(dir, "70-logimarchy-046d-c08b.rules"), []byte(earlier("c08b", "01")), 0o644)
+	current, _ := For(node("hidraw4", hidraw.BusUSB, 0xc339, 1), dir)
+	os.WriteFile(current.File, []byte(current.Rule), 0o644)
+	os.WriteFile(filepath.Join(dir, "70-logimarchy-046d-c077.rules"), []byte(earlier("c077", "00")+"# mine\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "70-logimarchy-046d-c099.rules"), []byte(earlier("c098", "00")), 0o644)
+	bt, _ := For(node("hidraw9", hidraw.BusBluetooth, 0xb023, -1), dir)
+	os.WriteFile(bt.File, []byte(bt.Rule), 0o644)
+	os.WriteFile(filepath.Join(dir, LegacyFile), nil, 0o644)
+
+	got := FindOutdated(dir)
+	if len(got) != 2 || filepath.Base(got[0].File) != "70-logimarchy-046d-c08b.rules" || filepath.Base(got[1].File) != "70-logimarchy-046d-c545.rules" {
+		t.Fatalf("outdated = %+v, want the mouse's and the receiver's", got)
+	}
+	recv, _ := For(node("hidraw8", hidraw.BusUSB, 0xc545, 2), dir)
+	if got[1].Rule != recv.Rule || got[1].Command != recv.Command || !strings.Contains(got[1].Rule, `DEVPATH!="`) {
+		t.Errorf("rewrite = %+v, want the rule this version builds", got[1])
+	}
 }

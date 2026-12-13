@@ -16,8 +16,10 @@ package udev
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -173,4 +175,62 @@ func FindLegacy(dirs ...string) *Legacy {
 		}
 	}
 	return nil
+}
+
+// Outdated is a device's rule file written by an earlier version, and the
+// command that writes it as this version would.
+type Outdated struct {
+	File    string `json:"file"`
+	Rule    string `json:"rule"`
+	Command string `json:"command"`
+}
+
+// earlierUSBRule is the rule line versions 1.0.0 and 1.0.1 wrote for a USB
+// device they did not know for a receiver: without the condition that leaves
+// out the nodes of devices paired with a receiver, which such a rule opens
+// when the device is one.
+var earlierUSBRule = regexp.MustCompile(`^SUBSYSTEM=="hidraw", ENV\{ID_VENDOR_ID\}=="([0-9a-f]{4})", ENV\{ID_MODEL_ID\}=="([0-9a-f]{4})", ENV\{ID_USB_INTERFACE_NUM\}=="([0-9a-f]{2})", TAG\+="uaccess"$`)
+
+// FindOutdated lists the device rule files in dir (normally Dir) that an
+// earlier version wrote in a form this one does not, with the command that
+// rewrites each. The new rule is built from the numbers in the old one,
+// read only from a file in exactly the earlier form; a file in any other
+// form, such as one edited by hand, is left alone.
+func FindOutdated(dir string) []Outdated {
+	var out []Outdated
+	for _, file := range Files(dir) {
+		name := filepath.Base(file)
+		if name == LegacyFile || strings.HasPrefix(name, prefix+"bt-") {
+			continue
+		}
+		f, err := os.Open(file)
+		if err != nil {
+			continue
+		}
+		b, err := io.ReadAll(io.LimitReader(f, 4096))
+		f.Close()
+		if err != nil {
+			continue
+		}
+		lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+		if len(lines) != 2 || !strings.HasPrefix(lines[0], "# Logimarchy: ") {
+			continue
+		}
+		m := earlierUSBRule.FindStringSubmatch(lines[1])
+		if m == nil {
+			continue
+		}
+		vendor, _ := strconv.ParseUint(m[1], 16, 16)
+		product, _ := strconv.ParseUint(m[2], 16, 16)
+		iface, _ := strconv.ParseUint(m[3], 16, 8)
+		if filepath.Base(file) != fmt.Sprintf("%s%04x-%04x.rules", prefix, vendor, product) {
+			continue
+		}
+		g, err := For(hidraw.Node{Name: "hidraw0", Bus: hidraw.BusUSB, Vendor: uint16(vendor), Product: uint16(product), Interface: int(iface)}, dir)
+		if err != nil {
+			continue
+		}
+		out = append(out, Outdated{File: g.File, Rule: g.Rule, Command: g.Command})
+	}
+	return out
 }

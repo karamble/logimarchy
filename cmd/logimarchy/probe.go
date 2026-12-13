@@ -46,6 +46,14 @@ func runAccess(args []string, stdout, stderr io.Writer) int {
 	if r.Legacy != nil {
 		fmt.Fprintln(stdout, r.Legacy.Command)
 	}
+	// A device rule an earlier version wrote is rewritten, and the device
+	// then plugged in again, which no command does.
+	for _, o := range r.Outdated {
+		fmt.Fprintln(stdout, o.Command)
+	}
+	if len(r.Outdated) > 0 {
+		fmt.Fprintln(stderr, "logimarchy: after rewriting a rule from an earlier version, unplug that device and plug it back in")
+	}
 	// Once it is gone, what it opened stays open until the devices are
 	// plugged in again; no command does that, so it is said, not printed.
 	if len(r.Lingering) > 0 {

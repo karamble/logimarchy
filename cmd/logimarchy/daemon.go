@@ -121,6 +121,7 @@ func runDaemon(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		Attach:      attachSlot,
 		Grant:       probe.GrantFor,
 		LegacyState: func() (*udev.Legacy, []string) { return probe.LegacyState(cfg) },
+		Outdated:    func() []udev.Outdated { return udev.FindOutdated(udev.Dir) },
 		CanOpen:     func(n hidraw.Node) error { return hidraw.CanOpen(n.Path) },
 		Log:         log,
 		Store:       cfg,

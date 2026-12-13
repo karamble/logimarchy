@@ -58,6 +58,9 @@ type Options struct {
 	// gone; and then the nodes that keep the access it gave until their
 	// device is plugged in again. Optional.
 	LegacyState func() (*udev.Legacy, []string)
+	// Outdated lists device rules an earlier version wrote, with the
+	// command that rewrites each. Optional.
+	Outdated func() []udev.Outdated
 	// CanOpen says whether the user may still open a node, without
 	// opening it. A device held open whose access was taken back is let
 	// go of, so it shows as not added rather than working on a handle
@@ -111,6 +114,10 @@ type Status struct {
 	// Lingering are the nodes that, once the old rule is gone, keep the
 	// access it gave until their device is plugged in again.
 	Lingering []string `json:"lingering,omitempty"`
+	// OutdatedRules are device rules an earlier version wrote, which can
+	// open more than this version's would, with the command that rewrites
+	// each.
+	OutdatedRules []udev.Outdated `json:"outdatedRules,omitempty"`
 	// Receivers are the receivers and their slots; the devices
 	// online in them are among Devices.
 	Receivers []ReceiverView `json:"receivers,omitempty"`
@@ -133,6 +140,8 @@ type Daemon struct {
 	// the nodes that keep its access once it is gone.
 	legacy    *udev.Legacy
 	lingering []string
+	// outdated are the device rules in an earlier form.
+	outdated []udev.Outdated
 	// receivers are the open receivers, by node path.
 	receivers map[string]*receiverState
 	sessions  map[*proto.Session]*outbox
@@ -271,11 +280,19 @@ func (d *Daemon) rescan(ctx context.Context) {
 	if d.opts.LegacyState != nil {
 		legacy, lingering = d.opts.LegacyState()
 	}
+	var outdated []udev.Outdated
+	if d.opts.Outdated != nil {
+		outdated = d.opts.Outdated()
+	}
 
 	changed := false
 	d.mu.Lock()
 	if (d.legacy == nil) != (legacy == nil) || (legacy != nil && d.legacy.Command != legacy.Command) || !slices.Equal(d.lingering, lingering) {
 		d.legacy, d.lingering = legacy, lingering
+		changed = true
+	}
+	if !slices.Equal(d.outdated, outdated) {
+		d.outdated = outdated
 		changed = true
 	}
 	var goneReceivers []string
@@ -471,6 +488,7 @@ func (d *Daemon) Status() Status {
 	sort.Slice(s.Devices, func(i, j int) bool { return s.Devices[i].Node.Path < s.Devices[j].Node.Path })
 	s.LegacyRule = d.legacy
 	s.Lingering = d.lingering
+	s.OutdatedRules = d.outdated
 	return s
 }
 

@@ -81,6 +81,10 @@ Panel {
   // left to do, until dismissed.
   readonly property var lingering: root.connected && root.status && root.status.lingering ? root.status.lingering : []
   property bool lingeringDismissed: false
+  // Device rules an earlier version wrote, which for a receiver it did not
+  // know also open the devices paired with it, each with the command that
+  // rewrites it.
+  readonly property var outdatedRules: root.connected && root.status && root.status.outdatedRules ? root.status.outdatedRules : []
   readonly property bool legacyNote: !root.legacyRule && root.lingering.length > 0 && !root.lingeringDismissed
 
   // The first mouse with onboard profiles, which the controls below act on.
@@ -1309,7 +1313,7 @@ Panel {
     if (root.protocolMismatch || root.helperStale) return "stale"
     if (root.serviceError !== "" && !root.connected) return "error"
     if (!root.connected) return "starting"
-    if (root.legacyRule || root.noneAdded) return "access"
+    if (root.legacyRule || root.outdatedRules.length > 0 || root.noneAdded) return "access"
     return "ok"
   }
 
@@ -1346,7 +1350,10 @@ Panel {
       case "stale": return strings.t("tooltip.stale")
       case "error": return strings.t("tooltip.error").arg(root.serviceError)
       case "starting": return strings.t("tooltip.starting")
-      case "access": return root.legacyRule ? strings.t("tooltip.legacy") : strings.t("tooltip.access")
+      case "access":
+        if (root.legacyRule) return strings.t("tooltip.legacy")
+        if (root.outdatedRules.length > 0) return strings.t("tooltip.outdated")
+        return strings.t("tooltip.access")
       }
       if (root.devices.length === 0) return strings.t("tooltip.noDevices")
       let lines = [strings.t("tooltip.ok")]
@@ -1621,6 +1628,66 @@ Panel {
               fontFamily: root.fontFamily
               fontSize: Style.font.body
               onClicked: root.lingeringDismissed = true
+            }
+          }
+
+          // Device rules from an earlier version: one command each, which
+          // rewrites the rule as this version builds it, from the numbers in
+          // the old one. As everywhere, the user runs it.
+          Column {
+            width: parent.width
+            visible: root.outdatedRules.length > 0
+            spacing: Style.space(8)
+
+            PanelSectionHeader {
+              text: strings.t("outdated.title")
+              foreground: Commons.Color.urgent
+              fontFamily: root.fontFamily
+            }
+            Text {
+              width: parent.width
+              wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: strings.t("outdated.why")
+              color: root.textColor
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+            }
+            Repeater {
+              model: root.outdatedRules
+              delegate: Column {
+                required property var modelData
+                width: parent.width
+                spacing: Style.space(4)
+                Text {
+                  width: parent.width
+                  wrapMode: Text.WrapAnywhere
+                  textFormat: Text.PlainText
+                  text: modelData.file
+                  color: Util.alpha(root.textColor, 0.7)
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                }
+                CommandBox {
+                  width: parent.width
+                  command: modelData.command
+                  ink: root.textColor
+                  accent: Commons.Color.accent
+                  fontFamily: root.fontFamily
+                  copyLabel: strings.t("add.copy")
+                  copiedLabel: strings.t("add.copied")
+                  copyIcon: root.iconCopy
+                }
+              }
+            }
+            Text {
+              width: parent.width
+              wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: strings.t("outdated.what")
+              color: Util.alpha(root.textColor, 0.7)
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
             }
           }
 

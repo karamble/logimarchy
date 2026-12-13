@@ -66,6 +66,21 @@ Logimarchy does not clear the access itself, with `setfacl` or otherwise:
 that would also remove access that other tools, or you, set up on the same
 devices, which no rule would put back.
 
+### Device rules from an earlier version
+
+Versions 1.0.0 and 1.0.1 wrote a device's rule without the condition that
+leaves out the nodes of devices paired with a receiver (see
+[Receivers and Bluetooth](#receivers-and-bluetooth)); only receivers they
+knew by product id got it. For any other receiver such a rule also opens its
+paired devices, and so their input. Logimarchy finds a rule file in exactly
+that earlier form, the panel shows a card for it with the bar marked, and
+`logimarchy access` lists it under `outdated`; `--commands` prints its
+command too. The command is the one adding the device runs, built from the
+numbers in the old rule, and writes the rule as this version does. Then
+unplug that device and plug it back in, so the access the earlier rule gave
+its paired devices ends. A rule file in any other form, such as one edited
+by hand, is left alone.
+
 ## What the command does
 
 For the G502 SE HERO on this machine it reads, on one line:
@@ -154,8 +169,9 @@ path, `*/0005:046D:B023.*`.
 ## When a device stays dimmed
 
 If the file is in place but the device is still not open, its page says so.
-Running the command again applies the rule; so does reconnecting the device. If it hangs off a hub that also carries your network,
-replug the device at the hub, not the hub.
+Running the command again applies the rule; so does reconnecting the device.
+If it hangs off a hub that also carries your network, replug the device at
+the hub, not the hub.
 
 ## Removing access
 
@@ -174,7 +190,9 @@ sudo rm /etc/udev/rules.d/70-logimarchy*.rules
 sudo udevadm control --reload-rules
 ```
 
-`logimarchy access` lists the files under `rules`, the old one included.
+`logimarchy access` lists the files under `rules`, the old one included. If
+the old rule is in `/usr/lib/udev/rules.d` instead, remove it there:
+`sudo rm /usr/lib/udev/rules.d/70-logimarchy.rules`, then reload as above.
 Removing a file stops new access at once. A device plugged in now keeps the
 access it has until it connects again, so unplug it and plug it back in,
 turn a Bluetooth one off and on, or restart the machine; then udev applies
@@ -190,6 +208,6 @@ the access it grants.
 Solaar ships one rule that opens every Logitech device. If it is installed,
 your devices may already be open, and Logimarchy then needs nothing added. If
 Solaar, ratbagd, OpenRGB or another tool for these devices is running, it
-talks to the same interfaces. Logimarchy matches every reply to its own requests, so
-their traffic does not confuse it, but two programs changing the same setting
-will undo each other.
+talks to the same interfaces. Logimarchy matches every reply to its own
+requests, so their traffic does not confuse it, but two programs changing the
+same setting will undo each other.
