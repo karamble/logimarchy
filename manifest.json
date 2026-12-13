@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "karamble.logimarchy",
   "name": "Logimarchy",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "karamble",
   "license": "ISC",
   "description": "Logitech G mice and keyboards from the bar: DPI, buttons, lighting, macros and per-app profiles, without G HUB",
