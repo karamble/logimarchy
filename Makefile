@@ -1,7 +1,7 @@
 # Logimarchy ships source only: bin/ is not committed, so the helper is built
 # once after install. Requires the Go toolchain.
 
-VERSION ?= 1.0.1
+VERSION ?= 1.0.2
 LDFLAGS := -X main.version=$(VERSION)
 
 # Every tool is named through a variable, and the one that only ever does one
